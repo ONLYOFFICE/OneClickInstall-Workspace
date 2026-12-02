@@ -2416,13 +2416,14 @@ start_installation () {
 				fi
 
 				while [ "$INSTALL_MAIL_SERVER_TEMP" != "Y" ] && [ "$INSTALL_MAIL_SERVER_TEMP" != "N" ]; do
-					read -p "Install ONLYOFFICE Mail Server [Y/N]?: " INSTALL_MAIL_SERVER_TEMP
+					# A closed stdin would repeat the question forever
+					read -r -p "Install ONLYOFFICE Mail Server [Y/N]?: " INSTALL_MAIL_SERVER_TEMP || [ -n "$INSTALL_MAIL_SERVER_TEMP" ] || { echo; echo "Error: no answer on stdin, pass -noni true or --maildomain" >&2; exit 1; }
 					INSTALL_MAIL_SERVER_TEMP="$(echo $INSTALL_MAIL_SERVER_TEMP | tr '[:lower:]' '[:upper:]')";
 				done
 
 				if [ "$INSTALL_MAIL_SERVER_TEMP" = "Y" ]; then
 					while [ -z "$MAIL_DOMAIN_NAME" ]; do
-						read -p "Enter mail domain for ONLYOFFICE Mail Server: " MAIL_DOMAIN_NAME
+						read -r -p "Enter mail domain for ONLYOFFICE Mail Server: " MAIL_DOMAIN_NAME || [ -n "$MAIL_DOMAIN_NAME" ] || { echo; echo "Error: no answer on stdin, pass --maildomain" >&2; exit 1; }
 					done
 				fi
 			fi
