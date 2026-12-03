@@ -13,6 +13,9 @@ Vagrant.configure("2") do |config|
 
     config.vm.define 'ubuntu'
 
+    # CentOS guests on the CI runners sometimes need more than the default 300 seconds to answer on SSH
+    config.vm.boot_timeout = 600
+
     config.vm.hostname = "host4test"
 
     if ENV['TEST_CASE'] != '--production-install'

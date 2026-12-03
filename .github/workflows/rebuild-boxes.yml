@@ -47,10 +47,19 @@ jobs:
         sudo apt update -y
         sudo apt-get install -y vagrant
         # Temporary install VBox 7.1.12 via curl (.deb) to avoid SSH/NAT issues in 7.1.14
-        VBOX_DEB=$(curl -fsSL https://download.virtualbox.org/virtualbox/7.1.12/MD5SUMS | grep -oE 'virtualbox-7\.1_7\.1\.12-[0-9]+~Ubuntu~jammy_amd64\.deb' | head -n1)
+        VBOX_DEB=$(curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 30 https://download.virtualbox.org/virtualbox/7.1.12/MD5SUMS | grep -oE 'virtualbox-7\.1_7\.1\.12-[0-9]+~Ubuntu~jammy_amd64\.deb' | head -n1)
         [ -n "$VBOX_DEB" ] || { echo "ERROR: could not detect VBox .deb filename"; exit 1; }
-        curl -fsSL "https://download.virtualbox.org/virtualbox/7.1.12/${VBOX_DEB}" -o /tmp/vbox.deb
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 30 "https://download.virtualbox.org/virtualbox/7.1.12/${VBOX_DEB}" -o /tmp/vbox.deb
         sudo apt-get install -y /tmp/vbox.deb
+
+    - name: Boot VM
+      timeout-minutes: 55
+      env:
+        DISTR: ${{ matrix.distr }}
+        RAM: '12288'
+        CPU: '3'
+        OS: ${{ matrix.os }}
+      run: bash ../../.github/scripts/boot-vm.sh
 
     - name: Install
       timeout-minutes: 90
@@ -70,7 +79,7 @@ jobs:
             export TEST_REPO=''
             export ARGUMENTS="-arg '--skiphardwarecheck true --makeswap false'"
           fi
-          vagrant up
+          vagrant provision
 
     - name: Health check
       run: |
