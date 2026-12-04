@@ -118,7 +118,8 @@ fi
 
 OS_RELEASE_ID=$(. /etc/os-release; echo "${ID}")
 OS_RELEASE_MAJOR=$(. /etc/os-release; echo "${VERSION_ID%%.*}")
-if [[ "${OS_RELEASE_ID}" =~ ^(centos|rhel|rocky|almalinux|ol)$ && "${OS_RELEASE_MAJOR}" =~ ^[0-9]+$ && "${OS_RELEASE_MAJOR}" -lt 9 ]]; then
+# CentOS 8 is end of life and Oracle Linux 8 has no powertools repository, while RHEL, Rocky and AlmaLinux 8 are maintained until 2029
+if [[ "${OS_RELEASE_MAJOR}" =~ ^[0-9]+$ ]] && { [[ "${OS_RELEASE_ID}" =~ ^(centos|ol)$ && "${OS_RELEASE_MAJOR}" -lt 9 ]] || [[ "${OS_RELEASE_ID}" =~ ^(rhel|rocky|almalinux)$ && "${OS_RELEASE_MAJOR}" -lt 8 ]]; }; then
 	echo "Your ${OS_RELEASE_ID} ${OS_RELEASE_MAJOR} operating system has reached the end of its service life."
 	echo "Please consider upgrading your operating system or using a Docker installation."
 	exit 1
