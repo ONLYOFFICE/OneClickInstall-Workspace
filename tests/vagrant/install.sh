@@ -108,8 +108,28 @@ baseurl=http://mirror.stream.centos.org/9-stream/AppStream/x86_64/os/
 enabled=1
 gpgcheck=0
 EOF
-      elif [[ "$ID" == "centos" && "$REV" == "8" ]]; then
-        sudo sed -i 's|^mirrorlist=|#&|; s|^#baseurl=http://mirror.centos.org|baseurl=http://vault.centos.org|' /etc/yum.repos.d/CentOS-*
+      elif [[ "$ID" == "rhel" && "$REV" == "8" ]]; then
+        # The box has no subscription: AlmaLinux 8 stands in for RHEL 8, PowerTools for CRB (SDL2 for ffmpeg), 8.10 AppStream for .NET 8
+        cat <<'EOF' | sudo tee /etc/yum.repos.d/AlmaLinux-8.repo >/dev/null
+[BaseOS]
+name=AlmaLinux 8 - BaseOS
+baseurl=https://repo.almalinux.org/almalinux/8/BaseOS/x86_64/os/
+gpgcheck=1
+gpgkey=https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-8
+enabled=1
+[AppStream]
+name=AlmaLinux 8 - AppStream
+baseurl=https://repo.almalinux.org/almalinux/8/AppStream/x86_64/os/
+gpgcheck=1
+gpgkey=https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-8
+enabled=1
+[PowerTools]
+name=AlmaLinux 8 - PowerTools
+baseurl=https://repo.almalinux.org/almalinux/8/PowerTools/x86_64/os/
+gpgcheck=1
+gpgkey=https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-8
+enabled=1
+EOF
       fi
       [[ "${TEST_REPO_ENABLE}" == 'true' ]] && add_repo_rpm
       ;;
