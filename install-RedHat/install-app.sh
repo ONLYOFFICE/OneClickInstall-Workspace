@@ -295,6 +295,8 @@ fi
 
 systemctl restart nginx
 
+repair_openssh_after_openssl_upgrade
+
 echo ""
 echo "$RES_INSTALL_SUCCESS"
 echo "$RES_PROPOSAL"

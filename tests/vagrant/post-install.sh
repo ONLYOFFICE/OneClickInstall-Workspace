@@ -38,10 +38,40 @@ get_colors() {
 }
 
 healthcheck_systemd_services() {
-  local failed=0
+  local failed=0 service services=() unstable=() restarts pass=0 deadline=$((SECONDS + 300))
+  local -A previous_restarts=()
+  # Installation types such as GROUPS do not install every service, so only the installed units are checked
   for service in "${SERVICES_SYSTEMD[@]}"; do
-    if systemctl is-active --quiet "$service"; then
+    if systemctl cat "$service" >/dev/null 2>&1; then
+      services+=("$service")
+    else
+      echo "${COLOR_YELLOW}[SKIP] Service ${service} is not installed${COLOR_RESET}"
+    fi
+  done
+  [ "${#services[@]}" -gt 0 ] || { echo "::error::None of the checked services is installed"; return 1; }
+  # Some services (onlyofficeIndex) restart a few times while their dependencies start, so wait until every service is active and has not restarted since the previous pass
+  while :; do
+    pass=$((pass + 1))
+    unstable=()
+    for service in "${services[@]}"; do
+      restarts=$(systemctl show -p NRestarts --value "$service")
+      if ! systemctl is-active --quiet "$service" || [ "$restarts" != "${previous_restarts[$service]:-}" ]; then
+        unstable+=("$service")
+      fi
+      previous_restarts[$service]="$restarts"
+    done
+    if [ "${#unstable[@]}" -eq 0 ] || [ "$SECONDS" -ge "$deadline" ]; then break; fi
+    # The first pass only records the restart counters
+    [ "$pass" -eq 1 ] || echo "Waiting for services to settle: ${unstable[*]}"
+    sleep 10
+  done
+  for service in "${services[@]}"; do
+    if [[ " ${unstable[*]} " != *" ${service} "* ]]; then
       echo "${COLOR_GREEN}[OK] Service ${service} is running${COLOR_RESET}"
+    elif systemctl is-active --quiet "$service"; then
+      echo "${COLOR_RED}[FAILED] Service ${service} keeps restarting${COLOR_RESET}"
+      echo "::error::Service ${service} keeps restarting"
+      failed=1
     else
       echo "${COLOR_RED}[FAILED] Service ${service} is not running${COLOR_RESET}"
       echo "::error::Service ${service} is not running"

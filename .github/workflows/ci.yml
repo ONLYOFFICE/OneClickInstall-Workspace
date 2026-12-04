@@ -146,7 +146,8 @@ jobs:
         if: success() && steps.boot.outcome == 'success'
         run: |
           if vagrant status | grep -q "running"; then
-            vagrant ssh -c "sudo bash /home/vagrant/tests/vagrant/post-install.sh healthcheck" || true
+            # vagrant ssh prints nothing when the SSH connection itself fails, so name the failure here
+            vagrant ssh -c "sudo bash /home/vagrant/tests/vagrant/post-install.sh healthcheck" || { rc=$?; echo "::error::Health check failed (vagrant ssh exit code $rc; 255 usually means the SSH connection failed)"; exit 1; }
           else
             echo "VM is not running, skipping health check"
           fi

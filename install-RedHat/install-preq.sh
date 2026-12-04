@@ -178,6 +178,9 @@ yum -y install epel-release \
 			dotnet-sdk-8.0 \
 			${YUM_EXTRA_PARAMS} ${TESTING_REPO}
 			
+# These packages can upgrade OpenSSL past the installed OpenSSH; repair it now so a failure below does not leave the host without SSH
+repair_openssh_after_openssl_upgrade
+
 [ "$(rpm -q --qf '%{VERSION}' nodejs | cut -d. -f1)" = "${NODEJS_MAJOR}" ] || { echo "Node.js ${NODEJS_MAJOR} was not installed, check the NodeSource repository"; exit 1; }
 
 yum versionlock mono-complete
