@@ -257,6 +257,7 @@ while [ "$1" != "" ]; do
 		-es | --useasexternalserver )
 			if [ "$2" != "" ]; then
 				USE_AS_EXTERNAL_SERVER=$2
+				USE_AS_EXTERNAL_SERVER_SET="true"
 				shift
 			fi
 		;;
@@ -814,9 +815,13 @@ check_kernel () {
 	done
 }
 
+get_total_memory () {
+	free --mega | awk '/^Mem:/ { print $2 }'
+}
+
 check_hardware () {
 	AVAILABLE_DISK_SPACE=$(df -Pm / | awk 'NR == 2 { print $4 }')
-	TOTAL_MEMORY=$(free --mega | awk '/^Mem:/ { print $2 }')
+	TOTAL_MEMORY=$(get_total_memory)
 	CPU_CORES_NUMBER=$(nproc --all)
 
 	local requirements_not_met=""
@@ -1493,16 +1498,24 @@ install_mail_server () {
 install_elasticsearch () {
 	ELASTICSEARCH_ID=$(get_container_id "$ELASTICSEARCH_CONTAINER_NAME");
 	RUN_ELASTICSEARCH="true";
+	KEEP_ELASTICSEARCH_PORTS="false";
 
 	if [[ -n ${ELASTICSEARCH_ID} ]]; then
 		ELASTICSEARCH_SERVER="$ELASTICSEARCH_CONTAINER_NAME";
 		if [ "$UPDATE" == "true" ]; then
 			CURRENT_IMAGE_NAME=$(get_current_image_name "$ELASTICSEARCH_CONTAINER_NAME");
 			CURRENT_IMAGE_VERSION=$(get_current_image_version "$ELASTICSEARCH_CONTAINER_NAME");
+			# Containers created without JDK_JAVA_OPTIONS=-XX:-UseContainerSupport crash on cgroup v2 hosts, so recreate them even on the same version
+			CURRENT_ENV=$(docker inspect --format='{{json .Config.Env}}' "$ELASTICSEARCH_ID");
 
 			if [ "$CURRENT_IMAGE_NAME" != "$ELASTICSEARCH_IMAGE_NAME" ] || \
 			   [ "$CURRENT_IMAGE_VERSION" != "$ELASTICSEARCH_VERSION" ] || \
+			   [[ "$CURRENT_ENV" != *"JDK_JAVA_OPTIONS=-XX:-UseContainerSupport"* ]] || \
 			   [ "$SKIP_VERSION_CHECK" == "true" ]; then
+				# Keep the ports of a container installed with --useasexternalserver true unless this run passes the option
+				if [ "$USE_AS_EXTERNAL_SERVER_SET" != "true" ] && [[ "$(docker inspect --format='{{json .HostConfig.PortBindings}}' "$ELASTICSEARCH_ID")" == *'"9200/tcp"'* ]]; then
+					KEEP_ELASTICSEARCH_PORTS="true";
+				fi
 				check_bindings $ELASTICSEARCH_ID "/usr/share/elasticsearch/data";
 				remove_container ${ELASTICSEARCH_CONTAINER_NAME}
 			else
@@ -1528,7 +1541,9 @@ install_elasticsearch () {
 		args+=(-e "ingest.geoip.downloader.enabled=false");
 		
 		MEMORY_REQUIREMENTS=12228; #RAM ~12Gb
-		if [ ${TOTAL_MEMORY} -gt ${MEMORY_REQUIREMENTS} ]; then
+		# TOTAL_MEMORY is set by check_hardware, which --skiphardwarecheck true skips
+		[[ -z ${TOTAL_MEMORY} ]] && TOTAL_MEMORY=$(get_total_memory)
+		if [ "${TOTAL_MEMORY}" -gt ${MEMORY_REQUIREMENTS} ]; then
 			args+=(-e "ES_JAVA_OPTS=-Xms4g -Xmx4g -Dlog4j2.formatMsgNoLookups=true -XX:-UseContainerSupport");
 		else
 			args+=(-e "ES_JAVA_OPTS=-Xms1g -Xmx1g -Dlog4j2.formatMsgNoLookups=true -XX:-UseContainerSupport");
@@ -1540,7 +1555,7 @@ install_elasticsearch () {
 		args+=(--ulimit "nofile=65535:65535");
 		args+=(--ulimit "memlock=-1:-1");
 		
-		if [ "${USE_AS_EXTERNAL_SERVER}" == "true" ]; then
+		if [ "${USE_AS_EXTERNAL_SERVER}" == "true" ] || [ "$KEEP_ELASTICSEARCH_PORTS" == "true" ]; then
 			args+=(-p 9200:9200);
 			args+=(-p 9300:9300);
 		fi
