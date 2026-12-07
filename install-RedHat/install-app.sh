@@ -19,9 +19,10 @@ if [ -e /etc/redis.conf ]; then
  systemctl restart redis
 fi
 
+# Stop here when a service fails: the Document Server update would otherwise wait for RabbitMQ forever
 for SVC in $package_services; do
-		systemctl start $SVC	
-		systemctl enable $SVC
+		systemctl start "$SVC" || { echo "Failed to start ${SVC}, see: systemctl status ${SVC}; journalctl -u ${SVC}" >&2; exit 1; }
+		systemctl enable "$SVC"
 done
 
 if [ "$UPDATE" = "true" ] && [ "$CONTROL_PANEL_INSTALLED" = "true" ]; then
@@ -120,7 +121,8 @@ elif [ "$UPDATE" = "true" ] && [ "$COMMUNITY_SERVER_INSTALLED" = "true" ]; then
 
 		systemctl start mysqld
 		wait_cmd mysqladmin ping --silent
-		mysql -uroot -e "ALTER USER '${MYSQL_SERVER_USER}'@'localhost' IDENTIFIED WITH caching_sha2_password BY '${MYSQL_SERVER_PASS}';"
+		# Its password was just cleared, so the user logs in without one and sets it back; the plugin is already set and any user may change its own password
+		mysql -u"${MYSQL_SERVER_USER}" -e "ALTER USER USER() IDENTIFIED BY '${MYSQL_SERVER_PASS}';"
 		wait_cmd mysql -h"$MYSQL_SERVER_HOST" -u"$MYSQL_SERVER_USER" -p"$MYSQL_SERVER_PASS" -e ";"
 	fi
 fi

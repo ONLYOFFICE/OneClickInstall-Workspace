@@ -223,8 +223,10 @@ if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
 			echo "$RES_RABBITMQ_REMINDER"
 			echo "$RES_RABBITMQ_INSTALLATION"
 			if read_continue_installation; then
-				rm -rf /var/lib/rabbitmq/mnesia/$(rabbitmqctl eval "node().")
-				yum -y remove rabbitmq-server erlang*
+				# Stop the broker before wiping its data: a running node writes to mnesia on shutdown, and the files next to the node directory must go too
+				systemctl stop rabbitmq-server || true
+				yum -y remove rabbitmq-server 'erlang*'
+				rm -rf /var/lib/rabbitmq/mnesia
 				[ -f "/etc/yum.repos.d/rabbitmq-server.repo" ] && rm -f /etc/yum.repos.d/rabbitmq-server.repo || true
 			else
 				rm -f /etc/yum.repos.d/rabbitmq_*

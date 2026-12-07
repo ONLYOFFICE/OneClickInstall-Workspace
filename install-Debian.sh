@@ -108,11 +108,12 @@ fi
 DOWNLOAD_URL_PREFIX="https://download.onlyoffice.com/install"
 [ -n "${GIT_BRANCH}" ] && DOWNLOAD_URL_PREFIX="https://raw.githubusercontent.com/ONLYOFFICE/OneClickInstall-Workspace/${GIT_BRANCH}"
 
+# Exits itself on errors: a call inside || or if would switch off set -e for every script it sources
 source_remote_script() {
 	local SCRIPT_BODY
 
-	SCRIPT_BODY=$(curl -fsSL --retry 3 --retry-delay 2 "${DOWNLOAD_URL_PREFIX}/$1") || { echo "Error: failed to download $1" >&2; return 1; }
-	bash -n <<< "${SCRIPT_BODY}" || { echo "Error: downloaded $1 is not a valid script" >&2; return 1; }
+	SCRIPT_BODY=$(curl -fsSL --retry 3 --retry-delay 2 "${DOWNLOAD_URL_PREFIX}/$1") || { echo "Error: failed to download $1" >&2; exit 1; }
+	bash -n <<< "${SCRIPT_BODY}" || { echo "Error: downloaded $1 is not a valid script" >&2; exit 1; }
 	source <(printf '%s\n' "${SCRIPT_BODY}")
 }
 
@@ -123,7 +124,7 @@ validate_arguments_once() {
 	if [ "${LOCAL_SCRIPTS}" == "true" ]; then
 		source common/validate.sh
 	else
-		source_remote_script common/validate.sh || exit 1
+		source_remote_script common/validate.sh
 	fi
 	validate_installer_arguments
 	ARGUMENTS_VALIDATED="true"
@@ -167,7 +168,7 @@ validate_arguments_once
 if [ "${LOCAL_SCRIPTS}" == "true" ]; then
 	source install-Debian/bootstrap.sh
 else
-	source_remote_script install-Debian/bootstrap.sh || exit 1
+	source_remote_script install-Debian/bootstrap.sh
 fi
 
 # add onlyoffice repo
@@ -188,10 +189,10 @@ if [ "${LOCAL_SCRIPTS}" == "true" ]; then
 	source install-Debian/install-preq.sh
 	source install-Debian/install-app.sh
 else
-	source_remote_script common/hardware.sh || exit 1
-	source_remote_script install-Debian/tools.sh || exit 1
-	source_remote_script common/check-ports.sh || exit 1
-	source_remote_script common/swap.sh || exit 1
-	source_remote_script install-Debian/install-preq.sh || exit 1
-	source_remote_script install-Debian/install-app.sh || exit 1
+	source_remote_script common/hardware.sh
+	source_remote_script install-Debian/tools.sh
+	source_remote_script common/check-ports.sh
+	source_remote_script common/swap.sh
+	source_remote_script install-Debian/install-preq.sh
+	source_remote_script install-Debian/install-app.sh
 fi
