@@ -25,6 +25,12 @@ for SVC in $package_services; do
 		systemctl enable "$SVC"
 done
 
+# A running server applies the rules changed by install-preq.sh only after a reload, which a role created by the Docs install below needs too
+if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
+	systemctl reload postgresql || echo "Warning: could not reload PostgreSQL, see: systemctl status postgresql; journalctl -u postgresql" >&2
+	repair_docs_db_login
+fi
+
 if [ "$UPDATE" = "true" ] && [ "$CONTROL_PANEL_INSTALLED" = "true" ]; then
 	${package_manager} -y ${package_manager_update_cmd} ${package_sysname}-controlpanel
 fi

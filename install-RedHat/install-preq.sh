@@ -234,6 +234,7 @@ if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
 		fi
 	fi
 
+	enable_rabbitmq_feature_flags
 	yum -y install rabbitmq-server postgresql postgresql-server
 	if [[ $PSQLExitCode -eq $UPDATE_AVAILABLE_CODE ]]; then
 		yum -y install postgresql-upgrade
