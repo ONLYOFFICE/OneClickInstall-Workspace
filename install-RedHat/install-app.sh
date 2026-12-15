@@ -58,7 +58,7 @@ if [ "$UPDATE" = "true" ] && [ "$DOCUMENT_SERVER_INSTALLED" = "true" ]; then
 
 			DOCUMENT_SERVER_INSTALLED="false"
 		else
-			${package_manager} -y ${package_manager_update_cmd} ${ds_pkg_name}	
+			install_over_web_root_conflict "${package_manager_update_cmd}" "${ds_pkg_name}"
 		fi				
 	fi
 fi
@@ -68,7 +68,7 @@ if [ "$UPDATE" = "true" ] && [ "$XMPP_SERVER_INSTALLED" = "true" ]; then
 		${package_manager} -y remove ${package_sysname}-xmppserver
 		XMPP_SERVER_INSTALLED="false"
 	else
-		${package_manager} -y ${package_manager_update_cmd} ${package_sysname}-xmppserver	
+		install_over_web_root_conflict "${package_manager_update_cmd}" "${package_sysname}-xmppserver"
 	fi	
 fi
 
@@ -166,7 +166,7 @@ if [ "$INSTALLATION_TYPE" != "GROUPS" ] && [ "$DOCUMENT_SERVER_INSTALLED" = "fal
 		ds_pkg_name+="-ee"
 	fi
 
-	${package_manager} -y install "$ds_pkg_name"
+	install_over_web_root_conflict install "$ds_pkg_name"
 	documentserver-configure.sh "${ds_configure_args[@]}"
 
 	DOCUMENT_SERVER_INSTALLED="true"
@@ -214,7 +214,7 @@ if [ "$UPDATE" = "true" ] && [ "$COMMUNITY_SERVER_INSTALLED" = "true" ]; then
 			rm -f $ELASTIC_PACKAGE_REQUIRED $ELASTIC_UPDATED_VERSION $COMMUNITY_UPDATED_VERSION
 		fi
 	else
-		${package_manager} -y ${package_manager_update_cmd} ${package_sysname}-communityserver		
+		install_over_web_root_conflict "${package_manager_update_cmd}" "${package_sysname}-communityserver"
 	fi
 fi
 
@@ -225,7 +225,7 @@ if [ "$COMMUNITY_SERVER_INSTALLED" = "false" ]; then
 	CS_DB_USER=${MYSQL_SERVER_USER}
 	CS_DB_PWD=${MYSQL_SERVER_PASS}
 
-	${package_manager} -y install ${package_sysname}-communityserver
+	install_over_web_root_conflict install "${package_sysname}-communityserver"
 	
 expect << EOF
 	
@@ -259,7 +259,7 @@ if [ "$INSTALLATION_TYPE" != "GROUPS" ] && [ "$XMPP_SERVER_INSTALLED" = "false" 
 	XMPP_SERVER_DB_USER=${MYSQL_SERVER_USER}
 	XMPP_SERVER_DB_PWD=${MYSQL_SERVER_PASS}
 
-	${package_manager} -y install ${package_sysname}-xmppserver
+	install_over_web_root_conflict install "${package_sysname}-xmppserver"
 	
 expect << EOF
 	
@@ -292,6 +292,8 @@ NGINX_WORKER_CONNECTIONS=${NGINX_WORKER_CONNECTIONS:-$(ulimit -n)};
 
 sed 's/^worker_processes.*/'"worker_processes ${NGINX_WORKER_PROCESSES};"'/' -i ${NGINX_ROOT_DIR}/nginx.conf
 sed 's/worker_connections.*/'"worker_connections ${NGINX_WORKER_CONNECTIONS};"'/' -i ${NGINX_ROOT_DIR}/nginx.conf
+
+give_web_root_to_root
 
 [ "${MAKESWAP}" != "true" ] || make_swap_on_low_memory /app_swapfile
 

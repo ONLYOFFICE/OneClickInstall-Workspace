@@ -36,6 +36,8 @@ if [ "$UPDATE" = "true" ] && [ "$DOCUMENT_SERVER_INSTALLED" = "true" ]; then
 	fi
 
 	if [ -n "$ds_pkg_name" ]; then
+		give_web_root_to_root force
+
 		if ! dpkg -l ${ds_pkg_name} &> /dev/null; then
 			# The documentserver-ee postinst only connects to PostgreSQL, so the role and the database must exist before it
 			if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
@@ -153,6 +155,7 @@ if [ "$INSTALLATION_TYPE" != "GROUPS" ] && [ "$DOCUMENT_SERVER_INSTALLED" = "fal
 		ds_pkg_name+="-ee"
 	fi
 	
+	give_web_root_to_root force
 	apt-get -o DPkg::Lock::Timeout=60 install -yq "$ds_pkg_name"
 fi
 
@@ -218,6 +221,8 @@ NGINX_GROUP=${NGINX_GROUP:-$NGINX_USER}
 if [ -n "$NGINX_GROUP" ] && [ -d "$DS_DATA_DIR" ] && [[ "$(stat -L -c %A "$DS_DATA_DIR")" != *x ]] && [ "$(stat -L -c %G "$DS_DATA_DIR")" != "$NGINX_GROUP" ]; then
 	chgrp "$NGINX_GROUP" "$DS_DATA_DIR" || echo "Warning: could not give the nginx group ${NGINX_GROUP} access to ${DS_DATA_DIR}, Docs may answer 403"
 fi
+
+give_web_root_to_root
 
 [ "${MAKESWAP}" != "true" ] || make_swap_on_low_memory /app_swapfile
 
