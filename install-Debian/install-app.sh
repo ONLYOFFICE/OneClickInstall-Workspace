@@ -210,6 +210,14 @@ else
 	systemctl restart nginx
 fi
 
+# Docs 10.0.5+ admits only ds and the nginx workers' group to its data dir, and its postinst saw the nginx user from before the nginx.conf swap
+DS_DATA_DIR="/var/lib/${package_sysname}/documentserver"
+read -r NGINX_USER NGINX_GROUP _ < <(sed -n 's/^[[:space:]]*user[[:space:]]\+\([^;]*\);.*/\1/p' "${NGINX_ROOT_DIR}/nginx.conf" | head -n 1) || true
+NGINX_GROUP=${NGINX_GROUP:-$NGINX_USER}
+if [ -n "$NGINX_GROUP" ] && [ -d "$DS_DATA_DIR" ] && [[ "$(stat -L -c %A "$DS_DATA_DIR")" != *x ]] && [ "$(stat -L -c %G "$DS_DATA_DIR")" != "$NGINX_GROUP" ]; then
+	chgrp "$NGINX_GROUP" "$DS_DATA_DIR" || echo "Warning: could not give the nginx group ${NGINX_GROUP} access to ${DS_DATA_DIR}, Docs may answer 403"
+fi
+
 [ "${MAKESWAP}" != "true" ] || make_swap_on_low_memory /app_swapfile
 
 echo ""
