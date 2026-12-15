@@ -50,17 +50,3 @@ REV=`echo "$REV" | xargs`;
 [ "$DIST" = "debian" ] && REV="${REV%%.*}"
 
 [ "$DISTRIB_CODENAME" = "kinetic" ] || [ "$DISTRIB_CODENAME" = "lunar" ] && { DISTRIB_CODENAME="jammy"; REV="22.04"; } || true
-
-WEB_ROOT="/var/www/${package_sysname}"
-
-docs_installed() {
-	dpkg-query -W -f='${Status}\n' "${package_sysname}-documentserver" "${package_sysname}-documentserver-de" "${package_sysname}-documentserver-ee" 2>/dev/null | grep -q "^install ok installed"
-}
-
-# Docs 10.0.5+ runs its scripts only under a root-owned web root, Community Server up to 12.9.1 chowns it to onlyoffice; force: Docs is about to be installed
-give_web_root_to_root() {
-	[ "$1" = "force" ] || docs_installed || return 0
-	if [ -d "${WEB_ROOT}" ] && [ "$(stat -L -c %U:%G "${WEB_ROOT}")" != "root:root" ]; then
-		chown root:root "${WEB_ROOT}" && chmod 755 "${WEB_ROOT}"
-	fi
-}
