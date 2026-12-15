@@ -72,8 +72,8 @@ install_over_web_root_conflict() {
 	rm -f "${output_file}"
 	echo "Note: ${WEB_ROOT} is declared with different owners by the installed and the new packages; installing $* with --replacefiles."
 	download_dir=$(mktemp -d -p /var/tmp)
-	# dnf keeps the packages of a failed transaction in its cache, so this does not download them again
-	if ! ${package_manager} -y -q "${action}" --downloadonly --downloaddir="${download_dir}" "$@"; then
+	# dnf keeps the packages of a failed transaction in its cache, so this does not download them again; keepcache stops it from deleting the copies at the dependency install below
+	if ! ${package_manager} -y -q "${action}" --downloadonly --downloaddir="${download_dir}" --setopt=keepcache=1 "$@"; then
 		echo "ERROR: cannot download $*." >&2
 		rm -rf "${download_dir}"
 		return 1
