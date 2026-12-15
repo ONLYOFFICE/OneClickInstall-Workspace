@@ -37,6 +37,9 @@ MYSQL_IMAGE_NAME="mysql";
 
 COMMUNITY_VERSION="";
 DOCUMENT_VERSION="";
+# Docs 10.0.5+ keeps docservice (:8000) on loopback, and Community Server up to this build still waits for it there.
+COMMUNITY_VERSION_NEEDS_DOCSERVICE_PORT="12.9.1.1989";
+DOCUMENT_VERSION_BELOW="10.0.5";
 MAIL_VERSION="";
 CONTROLPANEL_VERSION="";
 ELASTICSEARCH_VERSION="7.16.3";
@@ -1133,13 +1136,60 @@ get_available_version () {
 		local REPO=$(echo $1 | sed "s/$HUB\///g")
 		curl -s -H "$AUTH_HEADER" -X GET https://$HUB/v2/$REPO/tags/list \
 			| jq -r '.tags[] | select(test("^[0-9]+\\.[0-9]+(\\.[0-9]+){0,2}$") and (test("^99\\.") | not))' \
-			| sort -V | tail -n 1
+			| sort -V | filter_versions_below "$2" | tail -n 1
 	else
 		CREDENTIALS=${USERNAME:+${PASSWORD:+-u ${USERNAME}:${PASSWORD}}}
 		local TOKEN=$(curl -fs ${CREDENTIALS} "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${1}:pull" | jq -r .token)
 		curl -s -H "Authorization: Bearer ${TOKEN}" -X GET https://registry-1.docker.io/v2/$1/tags/list \
 			| jq -r '[.tags[] | select(test("^[0-9]+\\.[0-9]+(\\.[0-9]+){0,2}$") and (test("^99\\.") | not))] | sort | .[]' \
-			| sort -V | tail -n 1
+			| sort -V | filter_versions_below "$2" | tail -n 1
+	fi
+}
+
+# Passes through the versions from stdin that are lower than $1, or all of them when $1 is empty.
+filter_versions_below () {
+	if [[ -z "$1" ]]; then
+		cat
+		return
+	fi
+
+	{ cat; echo "$1"; } | sort -V | sed "/^${1//./\\.}\$/,\$d"
+}
+
+# Prints the image name and version from a Community Server image archive name such as onlyoffice-communityserver_12.9.1.1989.tar.gz.
+get_community_image_from_file () {
+	local FILE_NAME TMP_STRING TMP_ARRAY
+	FILE_NAME=$(basename "$1")
+	TMP_STRING=${FILE_NAME//.tar.gz/ }
+	read -ra TMP_ARRAY <<< "${TMP_STRING//_/ }"
+	echo "${TMP_ARRAY[0]/-//} ${TMP_ARRAY[1]}"
+}
+
+# Sets DOCUMENT_VERSION_LIMIT when the release Docs image will run next to a release Community Server that still needs :8000; also pins COMMUNITY_VERSION to the newest tag when it is unset.
+set_document_version_limit () {
+	DOCUMENT_VERSION_LIMIT=""
+	[[ -n "$DOCUMENT_VERSION_BELOW" && "$DOCUMENT_IMAGE_NAME" =~ ^onlyoffice/documentserver(-ee|-de)?$ ]] || return 0
+
+	local CS_IMAGE_NAME="" CS_VERSION=""
+	if [ "$INSTALL_COMMUNITY_SERVER" == "true" ] || [ "$INSTALL_COMMUNITY_SERVER" == "pull" ]; then
+		if file_exists "${COMMUNITY_IMAGE_NAME}"; then
+			read -r CS_IMAGE_NAME CS_VERSION <<< "$(get_community_image_from_file "$COMMUNITY_IMAGE_NAME")"
+		else
+			CS_IMAGE_NAME="$COMMUNITY_IMAGE_NAME"
+			# Resolved once here, pull_community_server installs this same version.
+			if [[ -z ${COMMUNITY_VERSION} && "$CS_IMAGE_NAME" == "onlyoffice/communityserver" ]]; then
+				COMMUNITY_VERSION=$(get_available_version "$COMMUNITY_IMAGE_NAME");
+			fi
+			CS_VERSION="$COMMUNITY_VERSION"
+		fi
+	elif [[ -n $(docker ps -aqf "name=$COMMUNITY_CONTAINER_NAME") ]]; then
+		CS_IMAGE_NAME=$(get_current_image_name "$COMMUNITY_CONTAINER_NAME")
+		CS_VERSION=$(get_current_image_version "$COMMUNITY_CONTAINER_NAME")
+	fi
+
+	[ "$CS_IMAGE_NAME" == "onlyoffice/communityserver" ] || return 0
+	if [[ -n "$CS_VERSION" && "$(printf '%s\n' "$CS_VERSION" "$COMMUNITY_VERSION_NEEDS_DOCSERVICE_PORT" | sort -V | tail -n 1)" == "$COMMUNITY_VERSION_NEEDS_DOCSERVICE_PORT" ]]; then
+		DOCUMENT_VERSION_LIMIT="$DOCUMENT_VERSION_BELOW"
 	fi
 }
 
@@ -2155,7 +2205,14 @@ pull_document_server () {
 		DOCUMENT_VERSION="${TMP_ARRAY[2]}"
 	else
 		if [[ -z ${DOCUMENT_VERSION} ]]; then
-			DOCUMENT_VERSION=$(get_available_version "$DOCUMENT_IMAGE_NAME");
+			set_document_version_limit
+			DOCUMENT_VERSION=$(get_available_version "$DOCUMENT_IMAGE_NAME" "$DOCUMENT_VERSION_LIMIT");
+
+			# An empty lookup without the cap is a registry failure, which pull_image reports as before.
+			if [[ -z ${DOCUMENT_VERSION} && -n ${DOCUMENT_VERSION_LIMIT} && -n $(get_available_version "$DOCUMENT_IMAGE_NAME") ]]; then
+				echo "No ${DOCUMENT_IMAGE_NAME} version below ${DOCUMENT_VERSION_LIMIT} found for this Community Server; set the version with -dv.";
+				exit 1;
+			fi
 		fi
 
 		pull_image ${DOCUMENT_IMAGE_NAME} ${DOCUMENT_VERSION}
@@ -2220,11 +2277,7 @@ pull_community_server () {
 	if file_exists "${COMMUNITY_IMAGE_NAME}"; then
 		docker load -i ${COMMUNITY_IMAGE_NAME}
 
-		FILE_NAME=$(basename $COMMUNITY_IMAGE_NAME)
-		TMP_STRING=${FILE_NAME//.tar.gz/ }
-		TMP_ARRAY=(${TMP_STRING//_/ })
-		COMMUNITY_IMAGE_NAME=${TMP_ARRAY[0]/-//}
-		COMMUNITY_VERSION="${TMP_ARRAY[1]}"
+		read -r COMMUNITY_IMAGE_NAME COMMUNITY_VERSION <<< "$(get_community_image_from_file "$COMMUNITY_IMAGE_NAME")"
 	else
 		if [[ -z ${COMMUNITY_VERSION} ]]; then
 			COMMUNITY_VERSION=$(get_available_version "$COMMUNITY_IMAGE_NAME");
