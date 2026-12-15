@@ -987,7 +987,8 @@ check_docker_version () {
 		exit 1;
 	fi
 
-	MIN_NUM_ARR=(1 10 0);
+	# --stop-timeout of docker run needs Docker 1.13
+	MIN_NUM_ARR=(1 13 0);
 	CUR_NUM_ARR=();
 
 	CUR_STR_ARR=$(echo $CUR_VERSION | grep -Po "[0-9]+\.[0-9]+\.[0-9]+" | tr "." " ");
@@ -1399,6 +1400,8 @@ install_document_server () {
 	if [ "$RUN_DOCUMENT_SERVER" == "true" ]; then
 		args=();
 		args+=(--name "$DOCUMENT_CONTAINER_NAME");
+		# On a stop the container saves the open documents first; Docker kills it after 10 s by default
+		args+=(--stop-timeout 60);
 
 		if [ "${USE_AS_EXTERNAL_SERVER}" == "true" ]; then
 			args+=(-p 80:80);
