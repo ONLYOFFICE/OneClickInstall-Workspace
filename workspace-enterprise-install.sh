@@ -17,6 +17,7 @@ HELP="false";
 LOCAL_SCRIPTS="false";
 GIT_BRANCH="";
 ENABLE_LOGGING="true";
+REGISTRY_PASSWORD="";
 
 while [ "$1" != "" ]; do
 
@@ -37,6 +38,15 @@ while [ "$1" != "" ]; do
 	if [ "$1" == "-ls" ] || [ "$1" == "--localscripts" ]; then
 		if [ "$2" == "true" ] || [ "$2" == "false" ]; then
 			LOCAL_SCRIPTS=$2;
+		fi
+	fi
+
+	# The registry password reaches install.sh through the environment, so it is not on its command line; only install.sh gets it
+	if [ "$1" == "-p" ] || [ "$1" == "--password" ]; then
+		if [ "$2" != "" ]; then
+			REGISTRY_PASSWORD="$2";
+			shift 2;
+			continue;
 		fi
 	fi
 
@@ -154,6 +164,7 @@ run_script () {
 }
 
 if [ "$DOCKER" == "true" ]; then
+	[ -z "${REGISTRY_PASSWORD}" ] || export OCI_REGISTRY_PASSWORD="${REGISTRY_PASSWORD}";
 	run_script install.sh
 else
 	if [ -f /etc/redhat-release ] ; then

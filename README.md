@@ -107,7 +107,7 @@ sudo bash workspace-install.sh --help
 | `--mailserverdbip`         | `<IP>`                       | -                              | Mail DB IP              |
 | `--hub`                    | `<DOMAIN>`                   | -                              | DockerHub domain        |
 | `--username`               | `<USER>`                     | -                              | DockerHub user          |
-| `--password`               | `<PASS>`                     | -                              | DockerHub password      |
+| `--password`               | `<PASS>`                     | -                              | DockerHub password; `OCI_REGISTRY_PASSWORD` in the environment keeps it out of `ps` (example 6) |
 | `--installcs`              | `true` \| `false` \| `pull`  | `true`                         | Install/skip/pull CS    |
 | `--installdocs`            | `true` \| `false` \| `pull`  | `true`                         | Install/skip/pull DS    |
 | `--installmailserver`      | `true` \| `false` \| `pull`  | `true`                         | Install/skip/pull Mail  |
@@ -187,6 +187,13 @@ sudo bash workspace-install.sh \
 sudo bash workspace-install.sh \
   --hub reg.example.com:5000 \
   --username USER --password PASS
+```
+The same without the password on the command line, where `ps` shows it to other users:
+```bash
+read -rsp "Registry password: " OCI_REGISTRY_PASSWORD && export OCI_REGISTRY_PASSWORD
+sudo --preserve-env=OCI_REGISTRY_PASSWORD bash workspace-install.sh \
+  --hub reg.example.com:5000 \
+  --username USER
 ```
 
 ## 🖥 System Requirements

@@ -63,7 +63,13 @@ UPDATE="false";
 
 HUB="";
 USERNAME="";
-PASSWORD="";
+# The wrappers pass the registry password in the environment, a -p parameter still wins; it stays out of the xtrace output
+XTRACE_STATE="";
+[[ $- == *x* ]] && XTRACE_STATE="on";
+set +x;
+PASSWORD="${OCI_REGISTRY_PASSWORD:-}";
+if [ -n "${XTRACE_STATE}" ]; then set -x; fi
+unset OCI_REGISTRY_PASSWORD XTRACE_STATE;
 
 INSTALL_COMMUNITY_SERVER="true";
 INSTALL_DOCUMENT_SERVER="true";
@@ -223,10 +229,16 @@ while [ "$1" != "" ]; do
 		;;
 
 		-p | --password )
+			# Both the check and the assignment would print the password in the xtrace output
+			XTRACE_STATE="";
+			[[ $- == *x* ]] && XTRACE_STATE="on";
+			set +x;
 			if [ "$2" != "" ]; then
 				PASSWORD=$2
 				shift
 			fi
+			if [ -n "${XTRACE_STATE}" ]; then set -x; fi
+			unset XTRACE_STATE;
 		;;
 
 		-ics | --installcs | --installcommunityserver )
@@ -467,7 +479,7 @@ while [ "$1" != "" ]; do
 			echo "DOCKER REGISTRY AUTH:"
 			echo "--hub                     <DOMAIN>               DockerHub name (or registry domain)"
 			echo "--username                <USERNAME>             DockerHub username"
-			echo "--password                <PASSWORD>             DockerHub password"
+			echo "--password                <PASSWORD>             DockerHub password (or OCI_REGISTRY_PASSWORD in the environment)"
 			echo
 			echo "INSTALLATION MODE:"
 			echo "--installationtype        <GROUPS|WORKSPACE|WORKSPACE_ENTERPRISE>"
@@ -1078,9 +1090,20 @@ install_docker () {
 }
 
 docker_login () {
+	# Keep the password off the command line and out of the xtrace output
+	local XTRACE_STATE="";
+	[[ $- == *x* ]] && XTRACE_STATE="on";
+	set +x;
 	if [[ -n ${USERNAME} && -n ${PASSWORD}  ]]; then
-		docker login ${HUB} --username ${USERNAME} --password ${PASSWORD}
+		printf '%s' "$PASSWORD" | docker login ${HUB} --username ${USERNAME} --password-stdin
 	fi
+	if [ -n "${XTRACE_STATE}" ]; then set -x; fi
+}
+
+# Prints a quoted curl config line, so a credential reaches curl on stdin instead of its command line
+curl_config_line () {
+	local VALUE="${2//\\/\\\\}"
+	printf '%s = "%s"\n' "$1" "${VALUE//\"/\\\"}"
 }
 
 make_directories () {
@@ -1123,7 +1146,11 @@ get_available_version () {
 		install_jq >/dev/null 2>&1
 	fi
 
-	local CREDENTIALS="" AUTH_HEADER=""
+	local CREDENTIALS="" AUTH_HEADER="" TOKEN="" XTRACE_STATE=""
+
+	# Keep the credentials and the registry token off the command lines and out of the xtrace output
+	[[ $- == *x* ]] && XTRACE_STATE="on"
+	set +x
 
 	if [[ -n ${HUB} ]]; then
 		local DOCKER_CONFIG="$HOME/.docker/config.json"
@@ -1140,16 +1167,18 @@ get_available_version () {
 		[[ -n ${CREDENTIALS} ]] && AUTH_HEADER="Authorization: Basic $CREDENTIALS"
 
 		local REPO=$(echo $1 | sed "s/$HUB\///g")
-		curl -s -H "$AUTH_HEADER" -X GET https://$HUB/v2/$REPO/tags/list \
+		{ [ -z "$AUTH_HEADER" ] || curl_config_line header "$AUTH_HEADER"; } | curl -s -K - -X GET https://$HUB/v2/$REPO/tags/list \
 			| jq -r '.tags[] | select(test("^[0-9]+\\.[0-9]+(\\.[0-9]+){0,2}$") and (test("^99\\.") | not))' \
 			| sort -V | filter_versions_below "$2" | tail -n 1
 	else
-		CREDENTIALS=${USERNAME:+${PASSWORD:+-u ${USERNAME}:${PASSWORD}}}
-		local TOKEN=$(curl -fs ${CREDENTIALS} "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${1}:pull" | jq -r .token)
-		curl -s -H "Authorization: Bearer ${TOKEN}" -X GET https://registry-1.docker.io/v2/$1/tags/list \
+		TOKEN=$({ [[ -z ${USERNAME} || -z ${PASSWORD} ]] || curl_config_line user "${USERNAME}:${PASSWORD}"; } \
+			| curl -fs -K - "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${1}:pull" | jq -r .token)
+		curl_config_line header "Authorization: Bearer ${TOKEN}" | curl -s -K - -X GET https://registry-1.docker.io/v2/$1/tags/list \
 			| jq -r '[.tags[] | select(test("^[0-9]+\\.[0-9]+(\\.[0-9]+){0,2}$") and (test("^99\\.") | not))] | sort | .[]' \
 			| sort -V | filter_versions_below "$2" | tail -n 1
 	fi
+
+	if [ -n "${XTRACE_STATE}" ]; then set -x; fi
 }
 
 # Passes through the versions from stdin that are lower than $1, or all of them when $1 is empty.

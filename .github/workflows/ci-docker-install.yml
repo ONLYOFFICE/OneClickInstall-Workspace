@@ -29,24 +29,28 @@ jobs:
           sudo docker image prune --all --force
 
       - name: Decode and Docker login
-        id: decode
+        env:
+          DOCKER_AUTH_KEY: ${{ secrets.DOCKER_AUTH_KEY }}
         run: |
-          set +x
-          IFS=':' read -r USERNAME PASSWORD <<< "$(echo "${{ secrets.DOCKER_AUTH_KEY }}" | base64 -d)"
+          IFS=':' read -r USERNAME PASSWORD <<< "$(echo "$DOCKER_AUTH_KEY" | base64 -d)"
           echo "::add-mask::$USERNAME" && echo "::add-mask::$PASSWORD"
-          { echo "username=$USERNAME"; echo "password=$PASSWORD"; } | tee -a $GITHUB_OUTPUT
           echo "$PASSWORD" | docker login --username "$USERNAME" --password-stdin
 
       - name: Test Workspace Docker scripts
+        env:
+          DOCKER_AUTH_KEY: ${{ secrets.DOCKER_AUTH_KEY }}
         run: |
-          if [ "${{ github.ref }}" = "refs/heads/master" ]; then
+          if [ "$GITHUB_REF" = "refs/heads/master" ]; then
             sudo bash -x install.sh -skiphc true -ims false </dev/null || exit $?
           else
-            sudo bash -x install.sh -skiphc true -ims false -un ${{ steps.decode.outputs.username }} -p ${{ steps.decode.outputs.password }} \
+            # The password reaches the installer in its environment, and the installer keeps the registry calls out of the trace
+            IFS=':' read -r USERNAME OCI_REGISTRY_PASSWORD <<< "$(echo "$DOCKER_AUTH_KEY" | base64 -d)"
+            export OCI_REGISTRY_PASSWORD
+            sudo --preserve-env=OCI_REGISTRY_PASSWORD bash -x install.sh -skiphc true -ims false -un "$USERNAME" \
               -ci onlyoffice/4testing-communityserver -cpi onlyoffice/4testing-controlpanel -di onlyoffice/4testing-documentserver </dev/null || exit $?
           fi
           echo -n "Waiting for all containers to start..."
-          timeout 300 bash -c 'while docker ps | grep -q "starting"; do sleep 5; done' && echo "OK" || echo "container_status=timeout" >> $GITHUB_ENV
+          timeout 300 bash -c 'while docker ps | grep -q "starting"; do sleep 5; done' && echo "OK" || echo "container_status=timeout" >> "$GITHUB_ENV"
 
       - name: Check container status
         run: |
