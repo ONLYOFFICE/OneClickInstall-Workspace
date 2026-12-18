@@ -14,9 +14,14 @@ locale-gen en_US.UTF-8
 
 # add redis repo
 if [ "$DIST" = "ubuntu" ]; then
-	curl -fsSL https://packages.redis.io/gpg | gpg --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/redis.gpg --import
+	# Redis replaced its signing key on 2026-12-16 and revoked the old one: check the new key before it replaces the keyring
+	REDIS_KEY_TMP="$(mktemp)"
+	curl -fsSL https://packages.redis.io/keys/deb | gpg --batch --yes --dearmor -o "${REDIS_KEY_TMP}"
+	[ "$(gpg --show-keys --with-colons "${REDIS_KEY_TMP}" | awk -F: '/^pub:/ {primary=1; next} primary && /^fpr:/ {print $10; primary=0}' | sort | xargs)" = "7D18B3118601AE8E7164060C1DAFBC586C45B649" ] \
+		|| { rm -f "${REDIS_KEY_TMP}"; echo "ERROR: unexpected Redis signing key" >&2; exit 1; }
+	install -m 644 "${REDIS_KEY_TMP}" /usr/share/keyrings/redis.gpg
+	rm -f "${REDIS_KEY_TMP}"
 	echo "deb [signed-by=/usr/share/keyrings/redis.gpg] https://packages.redis.io/deb $DISTRIB_CODENAME main" | tee /etc/apt/sources.list.d/redis.list
-	chmod 644 /usr/share/keyrings/redis.gpg
 fi
 
 #add dotnet repo
