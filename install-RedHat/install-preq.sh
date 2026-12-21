@@ -211,7 +211,7 @@ package_services="${REDIS_PACKAGE} mysqld elasticsearch"
 if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
 	{ yum check-update postgresql; PSQLExitCode=$?; } || true
 
-	#add rabbitmq & erlang repo; packagecloud has no el/10 build yet, el/9 packages install fine on el10
+	#add rabbitmq & erlang repo; the RabbitMQ mirrors have no el/10 build yet, el/9 packages install fine on el10
 	RABBITMQ_DIST=$REV; [ "$REV" = "10" ] && RABBITMQ_DIST="9"
 	add_rabbitmq_repo "$RABBITMQ_DIST" || exit 1
 	add_erlang_repo "$RABBITMQ_DIST" || exit 1
