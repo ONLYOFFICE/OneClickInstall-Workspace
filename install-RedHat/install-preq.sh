@@ -213,8 +213,8 @@ if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
 
 	#add rabbitmq & erlang repo; packagecloud has no el/10 build yet, el/9 packages install fine on el10
 	RABBITMQ_DIST=$REV; [ "$REV" = "10" ] && RABBITMQ_DIST="9"
-	curl -fsSL https://packagecloud.io/install/repositories/rabbitmq/rabbitmq-server/script.rpm.sh | os=centos dist=$RABBITMQ_DIST bash
-	curl -fsSL https://packagecloud.io/install/repositories/rabbitmq/erlang/script.rpm.sh | os=centos dist=$RABBITMQ_DIST bash
+	add_rabbitmq_repo "$RABBITMQ_DIST" || exit 1
+	add_erlang_repo "$RABBITMQ_DIST" || exit 1
 
 	if rpm -q rabbitmq-server; then
 		if [ "$(yum list installed rabbitmq-server | awk '/rabbitmq-server/ {gsub(/@/, "", $NF); print $NF}')" != "$(repoquery rabbitmq-server --qf='%{repoid}' | tail -n 1)" ]; then
