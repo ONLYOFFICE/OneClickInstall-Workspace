@@ -35,6 +35,12 @@ elif dpkg -l | grep -q packages-microsoft-prod; then
     apt-get -o DPkg::Lock::Timeout=60 purge -y packages-microsoft-prod
 fi
 
+# Ubuntu 26.04 and later ship no .NET 8 in the archive, it comes from the Ubuntu .NET backports PPA
+if [ "$DIST" = "ubuntu" ] && [ -z "$(apt-cache madison dotnet-sdk-8.0)" ]; then
+	command_exists add-apt-repository || apt-get -o DPkg::Lock::Timeout=60 install -yq software-properties-common
+	add-apt-repository -y ppa:dotnet/backports
+fi
+
 # add elasticsearch repo
 if [ -z "$ELASTICSEARCH_REPOSITORY" ]; then
 	curl -fsSL https://artifacts.elastic.co/GPG-KEY-elasticsearch | gpg --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/elastic-7.x.gpg --import
@@ -56,7 +62,7 @@ until grep -rEqs "$NODESOURCE_REPO_PATTERN" /etc/apt/sources.list.d/ \
 done
 
 #add nginx repo
-if [[ ! "$DISTRIB_CODENAME" =~ ^(noble|trixie)$ ]]; then
+if [[ ! "$DISTRIB_CODENAME" =~ ^(noble|trixie|resolute)$ ]]; then
 	curl -fsSL http://nginx.org/keys/nginx_signing.key | gpg --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/nginx.gpg --import
 	chmod 644 /usr/share/keyrings/nginx.gpg
 	echo "deb [signed-by=/usr/share/keyrings/nginx.gpg] http://nginx.org/packages/$DIST/ $DISTRIB_CODENAME nginx" | tee /etc/apt/sources.list.d/nginx.list
