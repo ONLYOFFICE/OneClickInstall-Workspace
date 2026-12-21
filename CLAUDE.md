@@ -81,7 +81,7 @@ TEST_CASE='--local-install' OS='base-ubuntu2204' vagrant up
 sudo bash install.sh --skiphardwarecheck true
 ```
 
-Supported OS: RHEL 9, CentOS 9 Stream/10, Debian 12/13, Ubuntu 22.04/24.04 (authoritative list in README, auto-updated by CI)
+Supported OS: RHEL 9, CentOS 9 Stream/10, Debian 12/13, Ubuntu 22.04/24.04/26.04 (authoritative list in README, auto-updated by CI)
 
 ## Key Patterns
 

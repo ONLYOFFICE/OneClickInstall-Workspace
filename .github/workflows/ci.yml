@@ -38,6 +38,10 @@ on:
         type: boolean
         description: 'Ubuntu 24.04'
         default: true
+      ubuntu2604:
+        type: boolean
+        description: 'Ubuntu 26.04'
+        default: true
       installationtype:
         type: choice
         description: 'Installation type'
@@ -70,7 +74,8 @@ jobs:
               {"execute": '${{ github.event.inputs.debian12 || true }}', "name": "Debian 12", "os": "base-debian12", "distr": "onlyoffice"},
               {"execute": '${{ github.event.inputs.debian13 || true }}', "name": "Debian 13", "os": "base-debian13", "distr": "onlyoffice"},
               {"execute": '${{ github.event.inputs.ubuntu2204 || true }}', "name": "Ubuntu 22.04", "os": "base-ubuntu2204", "distr": "onlyoffice"},
-              {"execute": '${{ github.event.inputs.ubuntu2404 || true }}', "name": "Ubuntu 24.04", "os": "base-ubuntu2404", "distr": "onlyoffice"}
+              {"execute": '${{ github.event.inputs.ubuntu2404 || true }}', "name": "Ubuntu 24.04", "os": "base-ubuntu2404", "distr": "onlyoffice"},
+              {"execute": '${{ github.event.inputs.ubuntu2604 || true }}', "name": "Ubuntu 26.04", "os": "base-ubuntu2604", "distr": "onlyoffice"}
             ]
           }' | jq -c '{include: [.include[] | select(.execute == true)]}')
           echo "matrix=${matrix}" >> $GITHUB_OUTPUT
