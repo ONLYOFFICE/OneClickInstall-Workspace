@@ -63,10 +63,14 @@ if [ "$UPDATE" = "true" ] && [ "$DOCUMENT_SERVER_INSTALLED" = "true" ]; then
 	fi
 fi
 
+# The new xmppserver and communityserver own /var/www/onlyoffice as root, the released ones as onlyoffice, and rpm refuses a new one next to the other's old one: with both installed they are updated in one transaction below
+XMPP_UPDATE_WITH_COMMUNITY=""
 if [ "$UPDATE" = "true" ] && [ "$XMPP_SERVER_INSTALLED" = "true" ]; then
     if [ "$INSTALLATION_TYPE" = "GROUPS" ]; then
 		${package_manager} -y remove ${package_sysname}-xmppserver
 		XMPP_SERVER_INSTALLED="false"
+	elif [ "$COMMUNITY_SERVER_INSTALLED" = "true" ] && [ -n "$REV" ] && [ "$REV" != "7" ]; then
+		XMPP_UPDATE_WITH_COMMUNITY="${package_sysname}-xmppserver"
 	else
 		${package_manager} -y ${package_manager_update_cmd} ${package_sysname}-xmppserver	
 	fi	
@@ -214,7 +218,7 @@ if [ "$UPDATE" = "true" ] && [ "$COMMUNITY_SERVER_INSTALLED" = "true" ]; then
 			rm -f $ELASTIC_PACKAGE_REQUIRED $ELASTIC_UPDATED_VERSION $COMMUNITY_UPDATED_VERSION
 		fi
 	else
-		${package_manager} -y ${package_manager_update_cmd} ${package_sysname}-communityserver		
+		${package_manager} -y ${package_manager_update_cmd} ${package_sysname}-communityserver ${XMPP_UPDATE_WITH_COMMUNITY}
 	fi
 fi
 
