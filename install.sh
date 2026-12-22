@@ -29,7 +29,8 @@ ELASTICSEARCH_CONTAINER_NAME="onlyoffice-elasticsearch";
 MYSQL_CONTAINER_NAME="onlyoffice-mysql-server";
 
 COMMUNITY_IMAGE_NAME="onlyoffice/communityserver";
-DOCUMENT_IMAGE_NAME="onlyoffice/documentserver-ee";
+# Set by the installation type unless --documentimage is passed
+DOCUMENT_IMAGE_NAME="";
 MAIL_IMAGE_NAME="onlyoffice/mailserver";
 CONTROLPANEL_IMAGE_NAME="onlyoffice/controlpanel";
 ELASTICSEARCH_IMAGE_NAME="onlyoffice/elasticsearch";
@@ -63,13 +64,14 @@ UPDATE="false";
 
 HUB="";
 USERNAME="";
-# The wrappers pass the registry password in the environment, a -p parameter still wins; it stays out of the xtrace output
+# The wrappers pass the registry password and the JWT secret in the environment, the -p and -js parameters still win; reading them stays out of the xtrace output
 XTRACE_STATE="";
 [[ $- == *x* ]] && XTRACE_STATE="on";
 set +x;
 PASSWORD="${OCI_REGISTRY_PASSWORD:-}";
+JWT_SECRET="${OCI_JWT_SECRET:-}";
 if [ -n "${XTRACE_STATE}" ]; then set -x; fi
-unset OCI_REGISTRY_PASSWORD XTRACE_STATE;
+unset OCI_REGISTRY_PASSWORD OCI_JWT_SECRET XTRACE_STATE;
 
 INSTALL_COMMUNITY_SERVER="true";
 INSTALL_DOCUMENT_SERVER="true";
@@ -103,7 +105,6 @@ MYSQL_HOST="";
 HELP_TARGET="install.sh";
 
 JWT_ENABLED="";
-JWT_SECRET="";
 CORE_MACHINEKEY="";
 
 SKIP_HARDWARE_CHECK="false";
@@ -111,9 +112,21 @@ NON_INTERACTIVE="false";
 SKIP_VERSION_CHECK="false";
 SKIP_DOMAIN_CHECK="false";
 
+START_FAILED="false";
+
 COMMUNITY_PORT=80;
 
+require_value () {
+	[ -n "${2-}" ] || { echo "Error: Missing value for ${1}" >&2; exit 1; }
+}
+
 while [ "$1" != "" ]; do
+	case $1 in
+		-h | '-?' | --help ) ;;
+		# Only whether a value is present goes to the check, a secret value would show in the xtrace output
+		-* ) require_value "$1" "${2:+set}" ;;
+	esac
+
 	case $1 in
 
 		-ci | --communityimage )
@@ -467,10 +480,20 @@ while [ "$1" != "" ]; do
 		;;
 
 		-js | --jwtsecret )
+			XTRACE_STATE="";
+			[[ $- == *x* ]] && XTRACE_STATE="on";
+			set +x;
 			if [ "$2" != "" ]; then
 				JWT_SECRET=$2
 				shift
 			fi
+			if [ -n "${XTRACE_STATE}" ]; then set -x; fi
+			unset XTRACE_STATE;
+		;;
+
+		# Only the entry scripts use these two, but they pass them on
+		-ls | --localscripts | -gb | --gitbranch )
+			shift
 		;;
 
 		'-?' | -h | --help )
@@ -1095,7 +1118,7 @@ docker_login () {
 	[[ $- == *x* ]] && XTRACE_STATE="on";
 	set +x;
 	if [[ -n ${USERNAME} && -n ${PASSWORD}  ]]; then
-		printf '%s' "$PASSWORD" | docker login ${HUB} --username ${USERNAME} --password-stdin
+		printf '%s' "$PASSWORD" | docker login ${HUB} --username ${USERNAME} --password-stdin || { echo "Docker authentication failed" >&2; exit 1; }
 	fi
 	if [ -n "${XTRACE_STATE}" ]; then set -x; fi
 }
@@ -1152,7 +1175,8 @@ get_available_version () {
 	[[ $- == *x* ]] && XTRACE_STATE="on"
 	set +x
 
-	if [[ -n ${HUB} ]]; then
+	# pull_image takes an image without the registry prefix from Docker Hub, so its version is looked up there too
+	if [[ -n ${HUB} && "$1" == "${HUB}"/* ]]; then
 		local DOCKER_CONFIG="$HOME/.docker/config.json"
 
 		if [[ -f "$DOCKER_CONFIG" ]]; then
@@ -1171,7 +1195,7 @@ get_available_version () {
 			| jq -r '.tags[] | select(test("^[0-9]+\\.[0-9]+(\\.[0-9]+){0,2}$") and (test("^99\\.") | not))' \
 			| sort -V | filter_versions_below "$2" | tail -n 1
 	else
-		TOKEN=$({ [[ -z ${USERNAME} || -z ${PASSWORD} ]] || curl_config_line user "${USERNAME}:${PASSWORD}"; } \
+		TOKEN=$({ [[ -n ${HUB} || -z ${USERNAME} || -z ${PASSWORD} ]] || curl_config_line user "${USERNAME}:${PASSWORD}"; } \
 			| curl -fs -K - "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${1}:pull" | jq -r .token)
 		curl_config_line header "Authorization: Bearer ${TOKEN}" | curl -s -K - -X GET https://registry-1.docker.io/v2/$1/tags/list \
 			| jq -r '[.tags[] | select(test("^[0-9]+\\.[0-9]+(\\.[0-9]+){0,2}$") and (test("^99\\.") | not))] | sort | .[]' \
@@ -1191,38 +1215,28 @@ filter_versions_below () {
 	{ cat; echo "$1"; } | sort -V | sed "/^${1//./\\.}\$/,\$d"
 }
 
-# Prints the image name and version from a Community Server image archive name such as onlyoffice-communityserver_12.9.1.1989.tar.gz.
-get_community_image_from_file () {
-	local FILE_NAME TMP_STRING TMP_ARRAY
-	FILE_NAME=$(basename "$1")
-	TMP_STRING=${FILE_NAME//.tar.gz/ }
-	read -ra TMP_ARRAY <<< "${TMP_STRING//_/ }"
-	echo "${TMP_ARRAY[0]/-//} ${TMP_ARRAY[1]}"
-}
-
-# Sets DOCUMENT_VERSION_LIMIT when the release Docs image will run next to a release Community Server that still needs :8000; also pins COMMUNITY_VERSION to the newest tag when it is unset.
+# Sets DOCUMENT_VERSION_LIMIT when the release Docs image will run next to a release Community Server that still needs :8000; also pins COMMUNITY_VERSION to the newest tag when it is unset. A private registry holds the same images under its own prefix.
 set_document_version_limit () {
 	DOCUMENT_VERSION_LIMIT=""
-	[[ -n "$DOCUMENT_VERSION_BELOW" && "$DOCUMENT_IMAGE_NAME" =~ ^onlyoffice/documentserver(-ee|-de)?$ ]] || return 0
+	[[ -n "$DOCUMENT_VERSION_BELOW" && "$DOCUMENT_IMAGE_NAME" =~ (^|/)onlyoffice/documentserver(-ee|-de)?$ ]] || return 0
 
 	local CS_IMAGE_NAME="" CS_VERSION=""
 	if [ "$INSTALL_COMMUNITY_SERVER" == "true" ] || [ "$INSTALL_COMMUNITY_SERVER" == "pull" ]; then
 		if file_exists "${COMMUNITY_IMAGE_NAME}"; then
-			read -r CS_IMAGE_NAME CS_VERSION <<< "$(get_community_image_from_file "$COMMUNITY_IMAGE_NAME")"
-		else
-			CS_IMAGE_NAME="$COMMUNITY_IMAGE_NAME"
+			# Loaded once here, the later pull_community_server then finds the image locally
+			pull_community_server
+		elif [[ -z ${COMMUNITY_VERSION} && "$COMMUNITY_IMAGE_NAME" =~ (^|/)onlyoffice/communityserver$ ]]; then
 			# Resolved once here, pull_community_server installs this same version.
-			if [[ -z ${COMMUNITY_VERSION} && "$CS_IMAGE_NAME" == "onlyoffice/communityserver" ]]; then
-				COMMUNITY_VERSION=$(get_available_version "$COMMUNITY_IMAGE_NAME");
-			fi
-			CS_VERSION="$COMMUNITY_VERSION"
+			COMMUNITY_VERSION=$(get_available_version "$COMMUNITY_IMAGE_NAME");
 		fi
+		CS_IMAGE_NAME="$COMMUNITY_IMAGE_NAME"
+		CS_VERSION="$COMMUNITY_VERSION"
 	elif [[ -n $(docker ps -aqf "name=$COMMUNITY_CONTAINER_NAME") ]]; then
 		CS_IMAGE_NAME=$(get_current_image_name "$COMMUNITY_CONTAINER_NAME")
 		CS_VERSION=$(get_current_image_version "$COMMUNITY_CONTAINER_NAME")
 	fi
 
-	[ "$CS_IMAGE_NAME" == "onlyoffice/communityserver" ] || return 0
+	[[ "$CS_IMAGE_NAME" =~ (^|/)onlyoffice/communityserver$ ]] || return 0
 	if [[ -n "$CS_VERSION" && "$(printf '%s\n' "$CS_VERSION" "$COMMUNITY_VERSION_NEEDS_DOCSERVICE_PORT" | sort -V | tail -n 1)" == "$COMMUNITY_VERSION_NEEDS_DOCSERVICE_PORT" ]]; then
 		DOCUMENT_VERSION_LIMIT="$DOCUMENT_VERSION_BELOW"
 	fi
@@ -1234,11 +1248,8 @@ get_current_image_name () {
 		exit 1;
 	fi
 
-	CONTAINER_IMAGE=$(docker inspect --format='{{.Config.Image}}' $1)
-
-	CONTAINER_IMAGE_PARTS=($(echo $CONTAINER_IMAGE | tr ":" "\n"))
-
-	echo ${CONTAINER_IMAGE_PARTS[0]}
+	# Only the last colon starts the tag, a registry may have a port
+	docker inspect --format='{{.Config.Image}}' "$1" | sed -E 's/:[^:/]+$//'
 }
 
 get_current_image_version () {
@@ -1247,11 +1258,7 @@ get_current_image_version () {
 		exit 1;
 	fi
 
-	CONTAINER_IMAGE=$(docker inspect --format='{{.Config.Image}}' $1)
-
-	CONTAINER_IMAGE_PARTS=($(echo $CONTAINER_IMAGE | tr ":" "\n"))
-
-	echo ${CONTAINER_IMAGE_PARTS[1]}
+	docker inspect --format='{{.Config.Image}}' "$1" | sed -nE 's/^.+:([^:/]+)$/\1/p'
 }
 
 check_bindings () {
@@ -1296,14 +1303,20 @@ check_bindings () {
 }
 
 change_mysql_credentials () {
-	while ! docker exec -it ${MYSQL_CONTAINER_NAME} mysqladmin ping --silent; do
+	while ! docker exec ${MYSQL_CONTAINER_NAME} mysqladmin ping --silent; do
 		echo "wait for $MYSQL_CONTAINER_NAME"
 		sleep 5
 	done
 
-	docker exec -it ${MYSQL_CONTAINER_NAME} mysqladmin password "$MYSQL_ROOT_PASSWORD"
+	docker exec ${MYSQL_CONTAINER_NAME} mysqladmin password "$MYSQL_ROOT_PASSWORD"
 
 	docker exec -i ${MYSQL_CONTAINER_NAME} mysql -u ${MYSQL_ROOT_USER} -p${MYSQL_ROOT_PASSWORD} < ${BASE_DIR}/mysql/initdb/setup.sql
+}
+
+# The installation goes on after a failed start, so the other components are still connected to each other, and fails at the end
+report_failed_start () {
+	echo "Failed to start $1" >&2
+	START_FAILED="true"
 }
 
 install_mysql_server () {
@@ -1323,7 +1336,11 @@ install_mysql_server () {
 			fi
 		fi
 
-		docker restart ${MYSQL_SERVER_ID};
+		if ! docker restart ${MYSQL_SERVER_ID}; then
+			report_failed_start "ONLYOFFICE MYSQL SERVER"
+			# Without MySQL the update would remove containers that may still hold their own databases
+			[ "$UPDATE" != "true" ] || exit 1
+		fi
 	fi
 
 	if [ "$RUN_MYSQL_SERVER" == "true" ]; then
@@ -1379,7 +1396,14 @@ FLUSH PRIVILEGES;" > ${BASE_DIR}/mysql/initdb/setup.sql
 		args+=(-e "MYSQL_DATABASE=$MYSQL_DATABASE");
 		args+=("$MYSQL_IMAGE_NAME:$MYSQL_VERSION");
 
-		docker run --net ${NETWORK} -i -t -d --restart=always "${args[@]}";
+		if ! docker run --net ${NETWORK} -i -t -d --restart=always "${args[@]}"; then
+			report_failed_start "ONLYOFFICE MYSQL SERVER"
+			if [ "$UPDATE" == "true" ]; then
+				# Without this container the next update copies the database files again
+				docker rm -f "$MYSQL_CONTAINER_NAME" >/dev/null 2>&1
+				exit 1
+			fi
+		fi
 
 		MYSQL_SERVER_ID=$(get_container_id "$MYSQL_CONTAINER_NAME");
 
@@ -1404,7 +1428,7 @@ install_document_server () {
 			CURRENT_IMAGE_NAME=$(get_current_image_name "$DOCUMENT_CONTAINER_NAME");
 			CURRENT_IMAGE_VERSION=$(get_current_image_version "$DOCUMENT_CONTAINER_NAME");
 
-			if [ "$CURRENT_IMAGE_NAME" == "onlyoffice/documentserver" ]; then
+			if [[ "$CURRENT_IMAGE_NAME" =~ (^|/)onlyoffice/documentserver$ ]]; then
 				ACTIVATE_COMMUNITY_SERVER_TRIAL="true";
 			fi
 
@@ -1415,12 +1439,12 @@ install_document_server () {
 			else
 				RUN_DOCUMENT_SERVER="false";
 				echo "The latest version of ONLYOFFICE DOCUMENT SERVER is already installed."
-				docker start ${DOCUMENT_SERVER_ID};
+				docker start ${DOCUMENT_SERVER_ID} || report_failed_start "ONLYOFFICE DOCUMENT SERVER"
 			fi
 		else
 			RUN_DOCUMENT_SERVER="false";
 			echo "ONLYOFFICE DOCUMENT SERVER is already installed."
-			docker start ${DOCUMENT_SERVER_ID};
+			docker start ${DOCUMENT_SERVER_ID} || report_failed_start "ONLYOFFICE DOCUMENT SERVER"
 		fi
 	else
 		RESTART_COMMUNITY_SERVER="true";
@@ -1451,7 +1475,7 @@ install_document_server () {
 		args+=(-v "$BASE_DIR/DocumentServer/forgotten:/var/lib/$PRODUCT/documentserver/App_Data/cache/files/forgotten");
 		args+=("$DOCUMENT_IMAGE_NAME:$DOCUMENT_VERSION");
 
-		docker run --net ${NETWORK} -i -t -d --restart=always "${args[@]}";
+		docker run --net ${NETWORK} -i -t -d --restart=always "${args[@]}" || report_failed_start "ONLYOFFICE DOCUMENT SERVER"
 
 		DOCUMENT_SERVER_ID=$(get_container_id "$DOCUMENT_CONTAINER_NAME");
 
@@ -1495,12 +1519,12 @@ install_mail_server () {
 			else
 				RUN_MAIL_SERVER="false";
 				echo "The latest version of ONLYOFFICE MAIL SERVER is already installed."
-				docker start ${MAIL_SERVER_ID};
+				docker start ${MAIL_SERVER_ID} || report_failed_start "ONLYOFFICE MAIL SERVER"
 			fi
 		else
 			RUN_MAIL_SERVER="false";
 			echo "ONLYOFFICE MAIL SERVER is already installed."
-			docker start ${MAIL_SERVER_ID};
+			docker start ${MAIL_SERVER_ID} || report_failed_start "ONLYOFFICE MAIL SERVER"
 		fi
 	else
 		RESTART_COMMUNITY_SERVER="true";
@@ -1560,9 +1584,9 @@ install_mail_server () {
 			MAJOR_DOCKER_VERSION=$(docker -v | cut -d ' ' -f3 | cut -d ',' -f1 | cut -d '-' -f1 | cut -d '.' -f1);
 
 			if [ ${MAJOR_DOCKER_VERSION} -ge 17 ]; then
-				docker run --init --net ${NETWORK} --privileged -i -t -d --restart=always "${args[@]}";
+				docker run --init --net ${NETWORK} --privileged -i -t -d --restart=always "${args[@]}" || report_failed_start "ONLYOFFICE MAIL SERVER"
 			else
-				docker run --net ${NETWORK} --privileged -i -t -d --restart=always "${args[@]}";
+				docker run --net ${NETWORK} --privileged -i -t -d --restart=always "${args[@]}" || report_failed_start "ONLYOFFICE MAIL SERVER"
 			fi
 
 			MAIL_SERVER_ID=$(get_container_id "$MAIL_CONTAINER_NAME");
@@ -1603,12 +1627,12 @@ install_elasticsearch () {
 			else
 				RUN_ELASTICSEARCH="false";
 				echo "The latest version of ELASTICSEARCH is already installed."
-				docker start ${ELASTICSEARCH_ID};
+				docker start ${ELASTICSEARCH_ID} || report_failed_start "ELASTICSEARCH"
 			fi
 		else
 			RUN_ELASTICSEARCH="false";
 			echo "ELASTICSEARCH is already installed."
-			docker start ${ELASTICSEARCH_ID};
+			docker start ${ELASTICSEARCH_ID} || report_failed_start "ELASTICSEARCH"
 		fi
 	else
 		RESTART_COMMUNITY_SERVER="true";
@@ -1645,7 +1669,7 @@ install_elasticsearch () {
 		args+=(-v "$BASE_DIR/elasticsearch/data:/usr/share/elasticsearch/data");
 		args+=("$ELASTICSEARCH_IMAGE_NAME:$ELASTICSEARCH_VERSION");
 
-		docker run --net ${NETWORK} -i -t -d --restart=always "${args[@]}";
+		docker run --net ${NETWORK} -i -t -d --restart=always "${args[@]}" || report_failed_start "ELASTICSEARCH"
 		chown -R 1000:1000 $BASE_DIR/elasticsearch #fix AccessDeniedException[/usr/share/elasticsearch/data/nodes]
 		ELASTICSEARCH_ID=$(get_container_id "$ELASTICSEARCH_CONTAINER_NAME");
 
@@ -1674,12 +1698,12 @@ install_controlpanel () {
 			else
 				RUN_CONTROL_PANEL="false";
 				echo "The latest version of ONLYOFFICE CONTROL PANEL is already installed."
-				docker start ${CONTROL_PANEL_ID};
+				docker start ${CONTROL_PANEL_ID} || report_failed_start "ONLYOFFICE CONTROL PANEL"
 			fi
 		else
 			RUN_CONTROL_PANEL="false";
 			echo "ONLYOFFICE CONTROL PANEL is already installed."
-			docker start ${CONTROL_PANEL_ID};
+			docker start ${CONTROL_PANEL_ID} || report_failed_start "ONLYOFFICE CONTROL PANEL"
 		fi
 	else
 		RESTART_COMMUNITY_SERVER="true";
@@ -1711,7 +1735,7 @@ install_controlpanel () {
 		args+=(-v "$BASE_DIR/ControlPanel/logs:/var/log/$PRODUCT");
 		args+=("$CONTROLPANEL_IMAGE_NAME:$CONTROLPANEL_VERSION");
 
-		docker run --net ${NETWORK} -i -t -d --restart=always "${args[@]}";
+		docker run --net ${NETWORK} -i -t -d --restart=always "${args[@]}" || report_failed_start "ONLYOFFICE CONTROL PANEL"
 
 		CONTROL_PANEL_ID=$(get_container_id "$CONTROLPANEL_CONTAINER_NAME");
 
@@ -1751,7 +1775,7 @@ install_community_server () {
 				fi
 
 				echo "The latest version of ONLYOFFICE COMMUNITY SERVER is already installed."
-				docker start ${COMMUNITY_SERVER_ID};
+				docker start ${COMMUNITY_SERVER_ID} || report_failed_start "ONLYOFFICE COMMUNITY SERVER"
 			fi
 		else
 			if [ "$RESTART_COMMUNITY_SERVER" == "true" ]; then
@@ -1762,7 +1786,7 @@ install_community_server () {
 			else
 				RUN_COMMUNITY_SERVER="false";
 				echo "ONLYOFFICE COMMUNITY SERVER is already installed."
-				docker start ${COMMUNITY_SERVER_ID};
+				docker start ${COMMUNITY_SERVER_ID} || report_failed_start "ONLYOFFICE COMMUNITY SERVER"
 			fi
 		fi
 	fi
@@ -1860,7 +1884,7 @@ install_community_server () {
 		args+=(-v "$BASE_DIR/DocumentServer/data:/var/www/$PRODUCT/DocumentServerData");
 		args+=("$COMMUNITY_IMAGE_NAME:$COMMUNITY_VERSION");
 
-		docker run --net ${NETWORK} -itd  --privileged --restart=always "${args[@]}";
+		docker run --net ${NETWORK} -itd  --privileged --restart=always "${args[@]}" || report_failed_start "ONLYOFFICE COMMUNITY SERVER"
 
 		COMMUNITY_SERVER_ID=$(get_container_id "$COMMUNITY_CONTAINER_NAME");
 
@@ -2138,11 +2162,11 @@ get_container_env_parameter () {
 		CONTAINER_EXIST=$(docker ps -aqf "name=$CONTAINER_NAME");
 
 		if [[ -n ${CONTAINER_EXIST} ]]; then
-			VALUE=$(docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' ${CONTAINER_NAME} | grep "${PARAMETER_NAME}=" | sed 's/^.*=//');
+			VALUE=$(docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' ${CONTAINER_NAME} | sed -n "s/^${PARAMETER_NAME}=//p");
 		fi
 	fi
 
-	echo "$VALUE"
+	printf '%s\n' "$VALUE"
 }
 
 move_mail_server_database () {
@@ -2177,16 +2201,16 @@ move_mail_server_database () {
 }
 
 stop_mail_server_mysql () {
-	if ! docker exec -it ${MAIL_CONTAINER_NAME} service mysqld stop; then
+	if ! docker exec ${MAIL_CONTAINER_NAME} service mysqld stop; then
 		echo "$MAIL_CONTAINER_NAME mysqld service could not be stopped correctly."
 	fi
 }
 
 stop_community_server_mysql () {
-	if ! docker exec -it ${COMMUNITY_CONTAINER_NAME} service god stop; then
+	if ! docker exec ${COMMUNITY_CONTAINER_NAME} service god stop; then
 			echo "$COMMUNITY_CONTAINER_NAME god service could not be stopped correctly."
 	fi
-	if ! docker exec -it ${COMMUNITY_CONTAINER_NAME} service mysql stop; then
+	if ! docker exec ${COMMUNITY_CONTAINER_NAME} service mysql stop; then
 		echo "$COMMUNITY_CONTAINER_NAME mysql service could not be stopped correctly."
 	fi
 }
@@ -2215,6 +2239,24 @@ remove_container () {
 	fi
 }
 
+# Loads an image archive and prints the name and the version of one image in it. $2 is a part of the expected name, $3 the required tag, $4 the preferred tag
+load_image_archive () {
+	local LOAD_OUTPUT IMAGE
+	LOAD_OUTPUT=$(docker load -i "$1") || { echo "Failed to load the image archive $1" >&2; exit 1; }
+	echo "$LOAD_OUTPUT" >&2
+	# The best image is sorted last: the expected name first of all, then the preferred tag, then the newest release
+	IMAGE=$(sed -n 's/^Loaded image: //p' <<< "$LOAD_OUTPUT" | awk -F: -v name="$2" -v required="${3:-}" -v preferred="${4:-}" '
+		required == "" || $NF == required {
+			version = ($NF ~ /^[0-9]+([.][0-9]+)+$/) ? $NF : 0
+			release = version != 0 && $NF !~ /^99[.]/
+			named = index($0, name) > 0
+			wanted = preferred != "" && $NF == preferred
+			print named, wanted, release, version, $0
+		}' | sort -k1,1n -k2,2n -k3,3n -k4,4V | tail -n 1 | cut -d ' ' -f 5)
+	[ -n "$IMAGE" ] || { echo "The image archive $1 holds no image with the tag ${3:-<any>}" >&2; exit 1; }
+	echo "${IMAGE%:*} ${IMAGE##*:}"
+}
+
 pull_mysql_server () {
 	if file_exists ${BASE_DIR}/mysql/.private/$MYSQL_DATABASE.version; then
 		MYSQL_VERSION=$(cat ${BASE_DIR}/mysql/.private/$MYSQL_DATABASE.version)	
@@ -2225,13 +2267,8 @@ pull_mysql_server () {
 	echo $MYSQL_VERSION > ${BASE_DIR}/mysql/.private/$MYSQL_DATABASE.version
 
 	if file_exists "${MYSQL_IMAGE_NAME}"; then
-		docker load -i ${MYSQL_IMAGE_NAME}
-
-		FILE_NAME=$(basename $MYSQL_IMAGE_NAME)
-		TMP_STRING=${FILE_NAME//.tar.gz/ }
-		TMP_ARRAY=(${TMP_STRING//_/ })
-		MYSQL_IMAGE_NAME=${TMP_ARRAY[0]/-//}
-		MYSQL_VERSION="${TMP_ARRAY[1]}"
+		LOADED_IMAGE=$(load_image_archive "$MYSQL_IMAGE_NAME" mysql "" "$MYSQL_VERSION") || exit 1
+		read -r MYSQL_IMAGE_NAME MYSQL_VERSION <<< "$LOADED_IMAGE"
 	else
 		if [[ -z ${MYSQL_VERSION} ]]; then
 			MYSQL_VERSION=$(get_available_version "$MYSQL_IMAGE_NAME");
@@ -2243,13 +2280,17 @@ pull_mysql_server () {
 
 pull_document_server () {
 	if file_exists "${DOCUMENT_IMAGE_NAME}"; then
-		docker load -i ${DOCUMENT_IMAGE_NAME}
-
-		FILE_NAME=$(basename $DOCUMENT_IMAGE_NAME)
-		TMP_STRING=${FILE_NAME//.tar.gz/ }
-		TMP_ARRAY=(${TMP_STRING//-/ })
-		DOCUMENT_IMAGE_NAME="${TMP_ARRAY[0]}/${TMP_ARRAY[1]}"
-		DOCUMENT_VERSION="${TMP_ARRAY[2]}"
+		local REQUESTED_VERSION="$DOCUMENT_VERSION"
+		LOADED_IMAGE=$(load_image_archive "$DOCUMENT_IMAGE_NAME" documentserver "$DOCUMENT_VERSION") || exit 1
+		read -r DOCUMENT_IMAGE_NAME DOCUMENT_VERSION <<< "$LOADED_IMAGE"
+		# The version of a tag such as latest is not known, so only a numeric one is checked
+		if [[ -z "$REQUESTED_VERSION" && "$DOCUMENT_VERSION" =~ ^[0-9.]+$ ]]; then
+			set_document_version_limit
+			if [[ -n "$DOCUMENT_VERSION_LIMIT" && -z $(filter_versions_below "$DOCUMENT_VERSION_LIMIT" <<< "$DOCUMENT_VERSION") ]]; then
+				echo "This Community Server needs Docs below ${DOCUMENT_VERSION_LIMIT}, but the archive has ${DOCUMENT_IMAGE_NAME}:${DOCUMENT_VERSION}; set a lower version from the archive with -dv, or this one to install it anyway.";
+				exit 1;
+			fi
+		fi
 	else
 		if [[ -z ${DOCUMENT_VERSION} ]]; then
 			set_document_version_limit
@@ -2268,13 +2309,8 @@ pull_document_server () {
 
 pull_mail_server () {
 	if file_exists "${MAIL_IMAGE_NAME}"; then
-		docker load -i ${MAIL_IMAGE_NAME}
-
-		FILE_NAME=$(basename $MAIL_IMAGE_NAME)
-		TMP_STRING=${FILE_NAME//.tar.gz/ }
-		TMP_ARRAY=(${TMP_STRING//-/ })
-		MAIL_IMAGE_NAME="${TMP_ARRAY[0]}/${TMP_ARRAY[1]}"
-		MAIL_VERSION="${TMP_ARRAY[2]}"
+		LOADED_IMAGE=$(load_image_archive "$MAIL_IMAGE_NAME" mailserver "$MAIL_VERSION") || exit 1
+		read -r MAIL_IMAGE_NAME MAIL_VERSION <<< "$LOADED_IMAGE"
 	else
 		if [[ -z ${MAIL_VERSION} ]]; then
 			MAIL_VERSION=$(get_available_version "$MAIL_IMAGE_NAME");
@@ -2286,13 +2322,8 @@ pull_mail_server () {
 
 pull_elasticsearch () {
 	if file_exists "${ELASTICSEARCH_IMAGE_NAME}"; then
-		docker load -i ${ELASTICSEARCH_IMAGE_NAME}
-
-		FILE_NAME=$(basename $ELASTICSEARCH_IMAGE_NAME)
-		TMP_STRING=${FILE_NAME//.tar.gz/ }
-		TMP_ARRAY=(${TMP_STRING//-/ })
-		ELASTICSEARCH_IMAGE_NAME="${TMP_ARRAY[0]}/${TMP_ARRAY[1]}"
-		ELASTICSEARCH_VERSION="${TMP_ARRAY[2]}"
+		LOADED_IMAGE=$(load_image_archive "$ELASTICSEARCH_IMAGE_NAME" elasticsearch "" "$ELASTICSEARCH_VERSION") || exit 1
+		read -r ELASTICSEARCH_IMAGE_NAME ELASTICSEARCH_VERSION <<< "$LOADED_IMAGE"
 	else
 		if [[ -z ${ELASTICSEARCH_VERSION} ]]; then
 			ELASTICSEARCH_VERSION=$(get_available_version "$ELASTICSEARCH_IMAGE_NAME");
@@ -2304,13 +2335,8 @@ pull_elasticsearch () {
 
 pull_controlpanel () {
 	if file_exists "${CONTROLPANEL_IMAGE_NAME}"; then
-		docker load -i ${CONTROLPANEL_IMAGE_NAME}
-
-		FILE_NAME=$(basename $CONTROLPANEL_IMAGE_NAME)
-		TMP_STRING=${FILE_NAME//.tar.gz/ }
-		TMP_ARRAY=(${TMP_STRING//-/ })
-		CONTROLPANEL_IMAGE_NAME="${TMP_ARRAY[0]}/${TMP_ARRAY[1]}"
-		CONTROLPANEL_VERSION="${TMP_ARRAY[2]}"
+		LOADED_IMAGE=$(load_image_archive "$CONTROLPANEL_IMAGE_NAME" controlpanel "$CONTROLPANEL_VERSION") || exit 1
+		read -r CONTROLPANEL_IMAGE_NAME CONTROLPANEL_VERSION <<< "$LOADED_IMAGE"
 	else
 		if [[ -z ${CONTROLPANEL_VERSION} ]]; then
 			CONTROLPANEL_VERSION=$(get_available_version "$CONTROLPANEL_IMAGE_NAME");
@@ -2322,9 +2348,8 @@ pull_controlpanel () {
 
 pull_community_server () {
 	if file_exists "${COMMUNITY_IMAGE_NAME}"; then
-		docker load -i ${COMMUNITY_IMAGE_NAME}
-
-		read -r COMMUNITY_IMAGE_NAME COMMUNITY_VERSION <<< "$(get_community_image_from_file "$COMMUNITY_IMAGE_NAME")"
+		LOADED_IMAGE=$(load_image_archive "$COMMUNITY_IMAGE_NAME" communityserver "$COMMUNITY_VERSION") || exit 1
+		read -r COMMUNITY_IMAGE_NAME COMMUNITY_VERSION <<< "$LOADED_IMAGE"
 	else
 		if [[ -z ${COMMUNITY_VERSION} ]]; then
 			COMMUNITY_VERSION=$(get_available_version "$COMMUNITY_IMAGE_NAME");
@@ -2376,21 +2401,12 @@ set_installation_type_data () {
 	if [ "$INSTALLATION_TYPE" == "GROUPS" ]; then
 		INSTALL_DOCUMENT_SERVER="false";
 		INSTALL_MAIL_SERVER="false";
-		set_opensource_data
-	elif [ "$INSTALLATION_TYPE" == "WORKSPACE" ]; then
-		set_opensource_data
 	fi
-}
 
-set_opensource_data () {
-	COMMUNITY_IMAGE_NAME="onlyoffice/communityserver";
-	DOCUMENT_IMAGE_NAME="onlyoffice/documentserver";
-	MAIL_IMAGE_NAME="onlyoffice/mailserver";
-	CONTROLPANEL_IMAGE_NAME="onlyoffice/controlpanel";
-
-	HUB="";
-	USERNAME="";
-	PASSWORD="";
+	if [[ -z ${DOCUMENT_IMAGE_NAME} ]]; then
+		DOCUMENT_IMAGE_NAME="onlyoffice/documentserver";
+		[ "$INSTALLATION_TYPE" == "WORKSPACE_ENTERPRISE" ] && DOCUMENT_IMAGE_NAME="onlyoffice/documentserver-ee";
+	fi
 }
 
 ping_host_port () {
@@ -2613,6 +2629,11 @@ start_installation () {
 	fi
 
 	[ -n "$JWT_MESSAGE" ] && [ -n "$DOCUMENT_SERVER_ID" ] && JWT_MESSAGE=$(echo "$JWT_MESSAGE" | sed 's/$(sudo docker ps -q)/'"${DOCUMENT_SERVER_ID::12}"'/') && echo -e "\n$JWT_MESSAGE"
+	if [ "$START_FAILED" == "true" ]; then
+		echo "Error: some ONLYOFFICE components failed to start, see the messages above" >&2
+		exit 1
+	fi
+
 	echo ""
 	echo "Thank you for installing ONLYOFFICE."
 	echo "You can now configure your portal and add Mail Server to your installation (in case you skipped it earlier) using the Control Panel"

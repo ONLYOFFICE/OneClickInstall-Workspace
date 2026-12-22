@@ -11,20 +11,23 @@
 # See the License for the specific language governing permissions and limitations under the License.
 # You can contact Ascensio System SIA by email at sales@onlyoffice.com
 
-PARAMETERS="";
+PARAMS=(-it WORKSPACE_ENTERPRISE);
 DOCKER="";
 HELP="false";
 LOCAL_SCRIPTS="false";
 GIT_BRANCH="";
 ENABLE_LOGGING="true";
-REGISTRY_PASSWORD="";
 
+# Untraced: the -p and -js branches would print the secrets in the xtrace output
+XTRACE_STATE="";
+[[ $- == *x* ]] && XTRACE_STATE="on";
+set +x;
 while [ "$1" != "" ]; do
 
 	if [ "$1" == "-?" ] || [ "$1" == "-h" ] || [ "$1" == "--help" ]; then
 		HELP="true";
 		DOCKER="true";
-		PARAMETERS="$PARAMETERS -ht workspace-enterprise-install.sh";
+		PARAMS+=(-ht workspace-enterprise-install.sh);
 	fi
 
 	if [ "$1" == "-log" ] || [ "$1" == "--logging" ]; then
@@ -41,10 +44,18 @@ while [ "$1" != "" ]; do
 		fi
 	fi
 
-	# The registry password reaches install.sh through the environment, so it is not on its command line; only install.sh gets it
+	# The registry password and the JWT secret reach install.sh through the environment, so they are not on its command line; only install.sh gets them
 	if [ "$1" == "-p" ] || [ "$1" == "--password" ]; then
 		if [ "$2" != "" ]; then
-			REGISTRY_PASSWORD="$2";
+			OCI_REGISTRY_PASSWORD="$2";
+			shift 2;
+			continue;
+		fi
+	fi
+
+	if [ "$1" == "-js" ] || [ "$1" == "--jwtsecret" ]; then
+		if [ "$2" != "" ]; then
+			OCI_JWT_SECRET="$2";
 			shift 2;
 			continue;
 		fi
@@ -56,11 +67,11 @@ while [ "$1" != "" ]; do
 		fi
 	fi
 
-	PARAMETERS="$PARAMETERS ${1}";
+	PARAMS+=("$1");
 	shift
 done
-
-PARAMETERS="-it WORKSPACE_ENTERPRISE $PARAMETERS";
+if [ -n "${XTRACE_STATE}" ]; then set -x; fi
+unset XTRACE_STATE;
 
 root_checking () {
 	if [ ! $( id -u ) -eq 0 ]; then
@@ -127,7 +138,7 @@ if [ "$HELP" == "false" ]; then
 	read_installation_method;
 fi
 
-DOWNLOAD_URL_PREFIX="http://download.onlyoffice.com/install"
+DOWNLOAD_URL_PREFIX="https://download.onlyoffice.com/install"
 [ -n "${GIT_BRANCH}" ] && DOWNLOAD_URL_PREFIX="https://raw.githubusercontent.com/ONLYOFFICE/OneClickInstall-Workspace/${GIT_BRANCH}"
 
 # The log is optional: when the logging helpers cannot be loaded, the installation runs without it
@@ -136,7 +147,7 @@ if [ "${ENABLE_LOGGING}" == "true" ]; then
 	if [ "${LOCAL_SCRIPTS}" == "true" ]; then
 		source "${LOGGING_SCRIPT}" || ENABLE_LOGGING="false"
 	else
-		LOGGING_SCRIPT_BODY=$(curl -fsS "${DOWNLOAD_URL_PREFIX}/${LOGGING_SCRIPT}") || LOGGING_SCRIPT_BODY=""
+		LOGGING_SCRIPT_BODY=$(curl -fsSL --retry 3 "${DOWNLOAD_URL_PREFIX}/${LOGGING_SCRIPT}") || LOGGING_SCRIPT_BODY=""
 		if [ -n "${LOGGING_SCRIPT_BODY}" ] && bash -n <<< "${LOGGING_SCRIPT_BODY}"; then
 			source <(printf '%s\n' "${LOGGING_SCRIPT_BODY}")
 		else
@@ -151,12 +162,12 @@ run_script () {
 	local script_name=$1
 
 	if [ "${LOCAL_SCRIPTS}" != "true" ]; then
-		curl -fsS -O "${DOWNLOAD_URL_PREFIX}/${script_name}" || { echo "Failed to download ${script_name}"; exit 1; }
+		curl -fsSL --retry 3 -O "${DOWNLOAD_URL_PREFIX}/${script_name}" || { echo "Failed to download ${script_name}"; exit 1; }
 	fi
 	if [ "${ENABLE_LOGGING}" == "true" ]; then
-		run_with_log "${script_name}" ${PARAMETERS}
+		run_with_log "${script_name}" "${PARAMS[@]}"
 	else
-		bash "${script_name}" ${PARAMETERS} && EXIT_CODE=0 || EXIT_CODE=$?
+		bash "${script_name}" "${PARAMS[@]}" && EXIT_CODE=0 || EXIT_CODE=$?
 	fi
 	[ "${LOCAL_SCRIPTS}" == "true" ] || rm -f "${script_name}"
 	[ "${ENABLE_LOGGING}" != "true" ] || finish_log
@@ -164,7 +175,8 @@ run_script () {
 }
 
 if [ "$DOCKER" == "true" ]; then
-	[ -z "${REGISTRY_PASSWORD}" ] || export OCI_REGISTRY_PASSWORD="${REGISTRY_PASSWORD}";
+	# Exported by name, so the values stay out of the xtrace output
+	export OCI_REGISTRY_PASSWORD OCI_JWT_SECRET;
 	run_script install.sh
 else
 	if [ -f /etc/redhat-release ] ; then

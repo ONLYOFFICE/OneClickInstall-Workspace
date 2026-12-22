@@ -15,6 +15,57 @@ if [ "$UPDATE" = "true" ] && [ "$CONTROL_PANEL_INSTALLED" = "true" ]; then
 	apt-get -o DPkg::Lock::Timeout=60 install -y --only-upgrade ${package_sysname}-controlpanel
 fi
 
+# A host is local when it is empty, a Unix socket path, or resolves to a loopback or local address
+docs_host_is_local () {
+	local ADDRESSES
+	case "${1:-localhost}" in
+		/*|localhost|localhost.*|127.*|::1|0.0.0.0|"$(hostname)"|"$(hostname -f 2>/dev/null)") return 0 ;;
+	esac
+	ADDRESSES=$(getent ahosts "$1" 2>/dev/null | awk '{print $1}' | sort -u)
+	[ -n "${ADDRESSES}" ] || ADDRESSES=$1
+	grep -qE '^(127\.|::1$)' <<< "${ADDRESSES}" && return 0
+	ip -o addr show 2>/dev/null | awk '{split($4, address, "/"); print address[1]}' | grep -qxF -f <(printf '%s\n' "${ADDRESSES}")
+}
+
+# PostgreSQL lowercases the unquoted names it creates, so the names of the Docs database and user are taken from it. DS_DB_FOUND and DS_DB_ROLE are empty when there are none yet
+resolve_docs_db_names () {
+	find_name () { su - postgres -s /bin/bash -c "psql -XtAc \"SELECT $1 FROM $2 WHERE $1 IN ('$3', lower('$3')) ORDER BY $1 = '$3' DESC LIMIT 1\"" || true; }
+	DS_DB_FOUND=$(find_name datname pg_database "${DS_DB_NAME}")
+	DS_DB_ROLE=$(find_name rolname pg_roles "${DS_DB_USER}")
+	# The names on another server are not known here, so they stay as given
+	docs_host_is_local "${DS_DB_HOST:-}" || return 0
+	DS_DB_NAME=${DS_DB_FOUND:-${DS_DB_NAME,,}}
+	DS_DB_USER=${DS_DB_ROLE:-${DS_DB_USER,,}}
+}
+
+# A role without the Docs database is left from an interrupted installation; a superuser or one with objects, grants or memberships is in use, so its password must not change
+check_docs_db_role () {
+	local UNUSED_ROLE
+	[ -n "${DS_DB_ROLE}" ] || return 0
+	UNUSED_ROLE=$(su - postgres -s /bin/bash -c "psql -XtAc \"SELECT 1 FROM pg_roles r WHERE rolname = '${DS_DB_ROLE}' AND NOT rolsuper AND NOT EXISTS (SELECT 1 FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass AND refobjid = r.oid) AND NOT EXISTS (SELECT 1 FROM pg_auth_members WHERE r.oid IN (roleid, member))\"")
+	if [ "${UNUSED_ROLE}" != "1" ]; then
+		echo "Error: the PostgreSQL role ${DS_DB_ROLE} is already in use, set DS_DB_USER to another name" >&2
+		exit 1
+	fi
+}
+
+# Creates the Docs database and user that PostgreSQL does not have yet; the statements go through stdin, so the password is not on the command line
+create_docs_db () {
+	local SQL_PWD=${DS_DB_PWD//\'/\'\'}
+	resolve_docs_db_names
+	# A local role is unrelated to a database on another server
+	[ -z "$DS_DB_ROLE" ] || docs_host_is_local "${DS_DB_HOST:-}" || return 0
+	[ -n "$DS_DB_FOUND" ] || check_docs_db_role
+	{
+		if [ -z "$DS_DB_ROLE" ]; then
+			echo "CREATE USER \"${DS_DB_USER}\" WITH PASSWORD '${SQL_PWD}';"
+		elif [ -z "$DS_DB_FOUND" ]; then
+			echo "ALTER USER \"${DS_DB_USER}\" WITH LOGIN PASSWORD '${SQL_PWD}';"
+		fi
+		[ -n "$DS_DB_FOUND" ] || echo "CREATE DATABASE \"${DS_DB_NAME}\" OWNER \"${DS_DB_USER}\";"
+	} | su - postgres -s /bin/bash -c "psql -v ON_ERROR_STOP=1"
+}
+
 if [ "$UPDATE" = "true" ] && [ "$DOCUMENT_SERVER_INSTALLED" = "true" ]; then	
 	ds_pkg_installed_name=$(dpkg -l | grep ${package_sysname}-documentserver | tail -n1 | awk '{print $2}');
 
@@ -45,13 +96,11 @@ if [ "$UPDATE" = "true" ] && [ "$DOCUMENT_SERVER_INSTALLED" = "true" ]; then
 				DS_DB_NAME=${DS_DB_NAME:-$DS_COMMON_NAME}
 				DS_DB_USER=${DS_DB_USER:-$(ds_debconf_answer db-user)}
 				DS_DB_USER=${DS_DB_USER:-$DS_COMMON_NAME}
+				DS_DB_HOST=${DS_DB_HOST:-$(ds_debconf_answer db-host)}
 				DS_DB_PWD=${DS_DB_PWD:-$(ds_debconf_answer db-pwd)}
 				DS_DB_PWD=${DS_DB_PWD:-$DS_COMMON_NAME}
 
-				su - postgres -s /bin/bash -c "psql -tAc \"SELECT 1 FROM pg_roles WHERE rolname='${DS_DB_USER}'\"" | grep -q 1 || \
-					su - postgres -s /bin/bash -c "psql -c \"CREATE USER ${DS_DB_USER} WITH password '${DS_DB_PWD}';\""
-				su - postgres -s /bin/bash -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname='${DS_DB_NAME}'\"" | grep -q 1 || \
-					su - postgres -s /bin/bash -c "psql -c \"CREATE DATABASE ${DS_DB_NAME} OWNER ${DS_DB_USER};\""
+				create_docs_db
 			fi
 			
 			debconf-get-selections | grep ^${ds_pkg_installed_name} | sed s/${ds_pkg_installed_name}/${ds_pkg_name}/g | debconf-set-selections
@@ -141,10 +190,7 @@ if [ "$INSTALLATION_TYPE" != "GROUPS" ] && [ "$DOCUMENT_SERVER_INSTALLED" = "fal
 		DS_DB_USER=${DS_DB_USER:-$DS_COMMON_NAME}
 		DS_DB_PWD=${DS_DB_PWD:-$DS_COMMON_NAME}
 
-		if ! su - postgres -s /bin/bash -c "psql -lqt" | cut -d \| -f 1 | grep -q "${DS_DB_NAME}"; then
-			su - postgres -s /bin/bash -c "psql -c \"CREATE USER ${DS_DB_USER} WITH password '${DS_DB_PWD}';\""
-			su - postgres -s /bin/bash -c "psql -c \"CREATE DATABASE ${DS_DB_NAME} OWNER ${DS_DB_USER};\""
-		fi
+		create_docs_db
 
 		echo ${package_sysname}-documentserver $DS_COMMON_NAME/db-pwd select $DS_DB_PWD | sudo debconf-set-selections
 		echo ${package_sysname}-documentserver $DS_COMMON_NAME/db-user select $DS_DB_USER | sudo debconf-set-selections

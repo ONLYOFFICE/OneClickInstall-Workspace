@@ -10,6 +10,57 @@ cat<<EOF
 
 EOF
 
+# A host is local when it is empty, a Unix socket path, or resolves to a loopback or local address
+docs_host_is_local () {
+	local ADDRESSES
+	case "${1:-localhost}" in
+		/*|localhost|localhost.*|127.*|::1|0.0.0.0|"$(hostname)"|"$(hostname -f 2>/dev/null)") return 0 ;;
+	esac
+	ADDRESSES=$(getent ahosts "$1" 2>/dev/null | awk '{print $1}' | sort -u)
+	[ -n "${ADDRESSES}" ] || ADDRESSES=$1
+	grep -qE '^(127\.|::1$)' <<< "${ADDRESSES}" && return 0
+	ip -o addr show 2>/dev/null | awk '{split($4, address, "/"); print address[1]}' | grep -qxF -f <(printf '%s\n' "${ADDRESSES}")
+}
+
+# PostgreSQL lowercases the unquoted names it creates, so the names of the Docs database and user are taken from it. DS_DB_FOUND and DS_DB_ROLE are empty when there are none yet
+resolve_docs_db_names () {
+	find_name () { su - postgres -s /bin/bash -c "psql -XtAc \"SELECT $1 FROM $2 WHERE $1 IN ('$3', lower('$3')) ORDER BY $1 = '$3' DESC LIMIT 1\"" || true; }
+	DS_DB_FOUND=$(find_name datname pg_database "${DS_DB_NAME}")
+	DS_DB_ROLE=$(find_name rolname pg_roles "${DS_DB_USER}")
+	# The names on another server are not known here, so they stay as given
+	docs_host_is_local "${DS_DB_HOST:-}" || return 0
+	DS_DB_NAME=${DS_DB_FOUND:-${DS_DB_NAME,,}}
+	DS_DB_USER=${DS_DB_ROLE:-${DS_DB_USER,,}}
+}
+
+# A role without the Docs database is left from an interrupted installation; a superuser or one with objects, grants or memberships is in use, so its password must not change
+check_docs_db_role () {
+	local UNUSED_ROLE
+	[ -n "${DS_DB_ROLE}" ] || return 0
+	UNUSED_ROLE=$(su - postgres -s /bin/bash -c "psql -XtAc \"SELECT 1 FROM pg_roles r WHERE rolname = '${DS_DB_ROLE}' AND NOT rolsuper AND NOT EXISTS (SELECT 1 FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass AND refobjid = r.oid) AND NOT EXISTS (SELECT 1 FROM pg_auth_members WHERE r.oid IN (roleid, member))\"")
+	if [ "${UNUSED_ROLE}" != "1" ]; then
+		echo "Error: the PostgreSQL role ${DS_DB_ROLE} is already in use, set DS_DB_USER to another name" >&2
+		exit 1
+	fi
+}
+
+# Creates the Docs database and user that PostgreSQL does not have yet; the statements go through stdin, so the password is not on the command line
+create_docs_db () {
+	local SQL_PWD=${DS_DB_PWD//\'/\'\'}
+	resolve_docs_db_names
+	# A local role is unrelated to a database on another server
+	[ -z "$DS_DB_ROLE" ] || docs_host_is_local "${DS_DB_HOST:-}" || return 0
+	[ -n "$DS_DB_FOUND" ] || check_docs_db_role
+	{
+		if [ -z "$DS_DB_ROLE" ]; then
+			echo "CREATE USER \"${DS_DB_USER}\" WITH PASSWORD '${SQL_PWD}';"
+		elif [ -z "$DS_DB_FOUND" ]; then
+			echo "ALTER USER \"${DS_DB_USER}\" WITH LOGIN PASSWORD '${SQL_PWD}';"
+		fi
+		[ -n "$DS_DB_FOUND" ] || echo "CREATE DATABASE \"${DS_DB_NAME}\" OWNER \"${DS_DB_USER}\";"
+	} | su - postgres -s /bin/bash -c "psql -v ON_ERROR_STOP=1"
+}
+
 package_manager_update_cmd=${package_manager_update_cmd:-"update"};
 
 if [ -e /etc/redis.conf ]; then
@@ -152,10 +203,7 @@ if [ "$INSTALLATION_TYPE" != "GROUPS" ] && [ "$DOCUMENT_SERVER_INSTALLED" = "fal
 		DS_DB_USER=${DS_DB_USER:-$DS_COMMON_NAME}
 		DS_DB_PWD=${DS_DB_PWD:-$DS_COMMON_NAME}
 
-		if ! su - postgres -s /bin/bash -c "psql -lqt" | cut -d \| -f 1 | grep -q "${DS_DB_NAME}"; then
-			su - postgres -s /bin/bash -c "psql -c \"CREATE USER ${DS_DB_USER} WITH password '${DS_DB_PWD}';\""
-			su - postgres -s /bin/bash -c "psql -c \"CREATE DATABASE ${DS_DB_NAME} OWNER ${DS_DB_USER};\""
-		fi
+		create_docs_db
 
 		ds_configure_args=(
 			--databasehost "${DS_DB_HOST:-localhost}"
@@ -222,71 +270,22 @@ if [ "$UPDATE" = "true" ] && [ "$COMMUNITY_SERVER_INSTALLED" = "true" ]; then
 	fi
 fi
 
+# Answers the MySQL questions of a package's configure script and fails when the script does. communityserver-configure.sh and xmppserver-configure.sh ask only these four, in this order, and read nothing else from stdin
+run_db_configure () {
+	printf '%s\n' "${MYSQL_SERVER_HOST}" "${MYSQL_SERVER_DB_NAME}" "${MYSQL_SERVER_USER}" "${MYSQL_SERVER_PASS}" | "$1" || { echo "Error: $1 failed" >&2; exit 1; }
+}
+
 if [ "$COMMUNITY_SERVER_INSTALLED" = "false" ]; then
 
-	CS_DB_HOST=${MYSQL_SERVER_HOST}
-	CS_DB_NAME=${MYSQL_SERVER_DB_NAME}
-	CS_DB_USER=${MYSQL_SERVER_USER}
-	CS_DB_PWD=${MYSQL_SERVER_PASS}
-
 	${package_manager} -y install ${package_sysname}-communityserver
-	
-expect << EOF
-	
-	set timeout -1
-	log_user 1
-	
-	spawn communityserver-configure.sh
-	
-	expect -re "Host"
-	send "\025$CS_DB_HOST\r"
-	
-	expect -re "Database name"
-	send "\025$CS_DB_NAME\r"
-	
-	expect -re "User"
-	send "\025$CS_DB_USER\r"
-	
-	expect -re "Password"
-	send "\025$CS_DB_PWD\r"
-	
-	expect eof
-	
-EOF
+	run_db_configure communityserver-configure.sh
 	COMMUNITY_SERVER_INSTALLED="true";
 fi
 
 if [ "$INSTALLATION_TYPE" != "GROUPS" ] && [ "$XMPP_SERVER_INSTALLED" = "false" ]; then
 
-	XMPP_SERVER_DB_HOST=${MYSQL_SERVER_HOST}
-	XMPP_SERVER_DB_NAME=${MYSQL_SERVER_DB_NAME}
-	XMPP_SERVER_DB_USER=${MYSQL_SERVER_USER}
-	XMPP_SERVER_DB_PWD=${MYSQL_SERVER_PASS}
-
 	${package_manager} -y install ${package_sysname}-xmppserver
-	
-expect << EOF
-	
-	set timeout -1
-	log_user 1
-	
-	spawn xmppserver-configure.sh
-	
-	expect -re "Host"
-	send "\025${XMPP_SERVER_DB_HOST}\r"
-	
-	expect -re "Database name"
-	send "\025${XMPP_SERVER_DB_NAME}\r"
-	
-	expect -re "User"
-	send "\025${XMPP_SERVER_DB_USER}\r"
-	
-	expect -re "Password"
-	send "\025${XMPP_SERVER_DB_PWD}\r"
-	
-	expect eof
-	
-EOF
+	run_db_configure xmppserver-configure.sh
 	XMPP_SERVER_INSTALLED="true";
 fi
 
@@ -299,7 +298,7 @@ sed 's/worker_connections.*/'"worker_connections ${NGINX_WORKER_CONNECTIONS};"'/
 
 [ "${MAKESWAP}" != "true" ] || make_swap_on_low_memory /app_swapfile
 
-if rpm -q "firewalld"; then
+if systemctl is-active --quiet firewalld; then
 	firewall-cmd --permanent --zone=public --add-service=http
 	firewall-cmd --permanent --zone=public --add-service=https
 	systemctl restart firewalld.service
