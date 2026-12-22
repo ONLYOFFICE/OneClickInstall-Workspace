@@ -12,12 +12,13 @@ on:
     paths:
       - '.github/workflows/ci-docker-install.yml'
       - 'install.sh'
+      - 'tests/smoke/**'
   workflow_dispatch:
 
 jobs:
   Install-Workspace-Docker:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -35,6 +36,11 @@ jobs:
           IFS=':' read -r USERNAME PASSWORD <<< "$(echo "$DOCKER_AUTH_KEY" | base64 -d)"
           echo "::add-mask::$USERNAME" && echo "::add-mask::$PASSWORD"
           echo "$PASSWORD" | docker login --username "$USERNAME" --password-stdin
+
+      - name: Show the listeners on the installer ports
+        run: |
+          # The installer refuses ports that are taken; name their owners when a runner image holds one
+          sudo ss -Hltnp | awk '$4 ~ /:(80|443|5222)$/' || true
 
       - name: Test Workspace Docker scripts
         env:
@@ -62,6 +68,24 @@ jobs:
             printf "%-50s ${color}%s\033[0m\n" "$container" "$status"
           done
           [ "$error" -eq 0 ] || { echo "Timeout. Some containers failed."; exit 1; }
+
+      - name: Smoke test
+        timeout-minutes: 30
+        env:
+          WS_SERVICES: docker
+          WS_XMPP: localhost:5222
+          SMOKE_TITLE: Docker
+          SMOKE_ARTIFACTS: ${{ runner.temp }}/smoke-artifacts
+        run: bash tests/smoke/run-smoke.sh
+
+      - name: Upload smoke screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-docker
+          path: ${{ runner.temp }}/smoke-artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Print logs for crashed containers
         if: failure()

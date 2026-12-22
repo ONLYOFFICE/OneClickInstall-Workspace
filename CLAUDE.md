@@ -32,6 +32,7 @@ common/                           — Scripts shared by the DEB and RPM installe
   validate.sh                     — Argument validation for the DEB and RPM wrappers
   logging.sh                      — Wrapper log: masked command line, host summary, compacted output kept after a failed run
 tests/vagrant/                    — Vagrant multi-OS test infrastructure
+tests/smoke/                      — Smoke test of an installed portal (smoke.py), shared by the Vagrant, Docker and Windows checks
 ```
 
 ## Usage
@@ -79,7 +80,14 @@ TEST_CASE='--local-install' OS='base-ubuntu2204' vagrant up
 
 # Docker installation test
 sudo bash install.sh --skiphardwarecheck true
+
+# Smoke test of an installed portal (env is described at the top of tests/smoke/smoke.py)
+bash tests/vagrant/smoke-test.sh                                       # the VM brought up from tests/vagrant
+WS_SERVICES=docker bash tests/smoke/run-smoke.sh                       # Docker installation on this host
 ```
+
+The smoke test completes the first-run wizard (`WS_ADMIN_EMAIL`, `WS_ADMIN_PASSWORD`), so run it on a test
+installation only. CI runs it after the health check in `ci.yml`, `ci-update.yml` and `ci-docker-install.yml`.
 
 Supported OS: RHEL 9, CentOS 9 Stream/10, Debian 12/13, Ubuntu 22.04/24.04/26.04 (authoritative list in README, auto-updated by CI)
 
