@@ -37,10 +37,16 @@ jobs:
           echo "::add-mask::$USERNAME" && echo "::add-mask::$PASSWORD"
           echo "$PASSWORD" | docker login --username "$USERNAME" --password-stdin
 
-      - name: Show the listeners on the installer ports
+      - name: Check the installer ports
         run: |
           # The installer refuses ports that are taken; name their owners when a runner image holds one
-          sudo ss -Hltnp | awk '$4 ~ /:(80|443|5222)$/' || true
+          sudo ss -Hltnp | awk '$4 ~ /:(80|443|5222|8443)$/' || true
+          # GitHub's outbound-proxy holds 127.0.0.2:443 on some runners (actions/runner-images#15496), and install.sh has no option for the HTTPS port
+          [ "$(grep -cE '"443"|-p 443:443' install.sh)" -eq 4 ] || { echo "::error::The port lines of install.sh have changed, update the sed of this step"; exit 1; }
+          if [ -n "$(ss -Hltn 'sport = :443')" ]; then
+            echo "::notice::Port 443 is taken on this runner, HTTPS is installed on port 8443"
+            sed -i 's/"443"/"8443"/; s/-p 443:443/-p 8443:443/' install.sh
+          fi
 
       - name: Test Workspace Docker scripts
         env:
