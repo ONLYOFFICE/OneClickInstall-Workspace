@@ -312,8 +312,8 @@ def ajaxpro(path, method, payload):
                                  auth=False)
     text = content.decode("utf-8", "replace")
     assert status == 200, f"{method}: HTTP {status}: {text[:300]}"
-    # AjaxPro answers with a JSON value, sometimes followed by ";/*" comments
-    text = re.sub(r";?/\*.*$", "", text.strip(), flags=re.S)
+    # AjaxPro answers with a JSON value, sometimes followed by ";/*" comments; a "/*" inside a string is followed by a quote
+    text = re.sub(r';?/\*[^"]*$', "", text.strip())
     data = json.loads(text)
     if isinstance(data, dict) and data.get("error"):
         raise AssertionError(f"{method}: {data['error']}")
@@ -501,13 +501,20 @@ def people_create_and_delete():
     # Names may hold letters only
     user = api("POST", "people", {"isVisitor": False, "email": email, "firstname": "Smoke", "lastname": "Tester"},
                expect=201)
+    cleanup_errors = []
     try:
         found = api("GET", f"people/{user['id']}")
         assert found["email"].lower() == email, f"created {email}, read {found.get('email')}"
         print(f"    created and read {email}")
     finally:
-        api("PUT", "people/status/Terminated", {"userIds": [user["id"]]})
-        api("DELETE", f"people/{user['id']}")
+        for method, path, payload in (("PUT", "people/status/Terminated", {"userIds": [user["id"]]}),
+                                      ("DELETE", f"people/{user['id']}", None)):
+            try:
+                api(method, path, payload)
+            except AssertionError as error:
+                print(f"    cleanup: {error}")
+                cleanup_errors.append(str(error))
+    assert not cleanup_errors, f"the user was not deleted cleanly: {cleanup_errors}"
     status, _, _ = request("GET", f"/api/2.0/people/{user['id']}", headers={"Accept": "application/json"})
     assert status != 200, "the deleted user is still returned"
 
