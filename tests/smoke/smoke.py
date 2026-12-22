@@ -19,8 +19,8 @@ Every object a check creates is removed at its end, the portal owner stays.
 The wizard: a fresh portal redirects to Wizard.aspx; the script completes it with
 WS_ADMIN_EMAIL and WS_ADMIN_PASSWORD, the same way the page does. A portal that
 has passed the wizard needs the password of that account. An Enterprise package
-install without a license file asks for one in the wizard: without WS_LICENSE_FILE
-the checks that need a login are skipped.
+install without a license file asks for one in the wizard: without WS_LICENSE or
+WS_LICENSE_FILE the checks that need a login are skipped.
 
 Requirements on the runner: python3; selenium (pip) and Google Chrome or a remote
 WebDriver for the editor check; for WS_SERVICES=docker the docker CLI.
@@ -37,7 +37,8 @@ Env:
   WS_ADMIN_EMAIL      owner e-mail                               (default admin@example.com)
   WS_ADMIN_PASSWORD   owner password; set it when the wizard is already passed
                       (default: a random one, printed; masked in GitHub Actions)
-  WS_LICENSE_FILE     license file the wizard uploads when it asks for one
+  WS_LICENSE          text of the license the wizard uploads when it asks for one (a CI secret)
+  WS_LICENSE_FILE     file with that license, used when WS_LICENSE is empty
   WS_MAIL_SERVER      true = a Mail Server must be connected (Docker with the mail container)
   WS_XMPP             host:port of the Talk server to check over plain XMPP too; Talk is
                       always checked over BOSH through the portal (default: empty)
@@ -82,6 +83,7 @@ DEFAULT_EXEC = {
 HOST_EXEC = shlex.split(os.environ.get("WS_EXEC", "")) or DEFAULT_EXEC.get(SERVICES, [])
 ADMIN_EMAIL = os.environ.get("WS_ADMIN_EMAIL", "admin@example.com")
 ADMIN_PASSWORD = os.environ.get("WS_ADMIN_PASSWORD", "")
+LICENSE = os.environ.get("WS_LICENSE", "")
 LICENSE_FILE = os.environ.get("WS_LICENSE_FILE", "")
 MAIL_SERVER = os.environ.get("WS_MAIL_SERVER", "").lower() == "true"
 XMPP = os.environ.get("WS_XMPP", "")
@@ -290,9 +292,23 @@ def password_hash_settings(page):
     raise AssertionError("the wizard page does not carry PasswordHashSalt/Size/Iterations")
 
 
-def upload_license(path):
-    with open(path, "rb") as file:
-        body, content_type = multipart("files[]", os.path.basename(path), file.read(), "application/octet-stream")
+def read_license():
+    """Returns the license as bytes and its fields, both empty when none is given; masks what identifies the customer."""
+    content = LICENSE.encode()
+    if not content and LICENSE_FILE:
+        with open(LICENSE_FILE, "rb") as file:
+            content = file.read()
+    fields = json.loads(content.decode("utf-8-sig")) if content else {}
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        # GitHub masks the secret as a whole only, while the logs of the services may name a single field
+        for name in ("customer_id", "signature", "resource_key"):
+            if value := str(fields.get(name) or ""):
+                print(f"::add-mask::{value}", flush=True)
+    return content, fields
+
+
+def upload_license(content):
+    body, content_type = multipart("files[]", "license.lic", content, "application/octet-stream")
     status, content, _ = request("POST", "/ajaxupload.ashx?type=ASC.Web.Studio.HttpHandlers.LicenseUploader,ASC.Web.Studio",
                                  body, {"Content-Type": content_type}, auth=False)
     text = content.decode("utf-8", "replace")
@@ -381,10 +397,12 @@ def wizard_and_login():
         assert status == 200, f"Wizard.aspx: HTTP {status}"
         page = page.decode("utf-8", "replace")
         if 'id="licenseKey"' in page:
-            if not LICENSE_FILE:
-                raise Skip("the wizard asks for a license key (Enterprise without a license): set WS_LICENSE_FILE")
-            upload_license(LICENSE_FILE)
-            print(f"    license {os.path.basename(LICENSE_FILE)} uploaded")
+            license_content, license_fields = read_license()
+            if not license_content:
+                raise Skip("the wizard asks for a license key (Enterprise without a license): set WS_LICENSE or WS_LICENSE_FILE")
+            upload_license(license_content)
+            # The portal accepts an expired license too, so the date explains the failures that follow
+            print(f"    license uploaded, valid until {license_fields.get('end_date')}")
         salt, size, iterations = password_hash_settings(page)
         # The page names the AjaxPro handler of its EmailAndPasswordController
         handler = re.search(r"url:\s*'(/ajaxpro/[^']*emailandpassword[^']*)'", page, re.I)

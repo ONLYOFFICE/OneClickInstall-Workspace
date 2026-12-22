@@ -88,6 +88,8 @@ WS_SERVICES=docker bash tests/smoke/run-smoke.sh                       # Docker 
 
 The smoke test completes the first-run wizard (`WS_ADMIN_EMAIL`, `WS_ADMIN_PASSWORD`), so run it on a test
 installation only. CI runs it after the health check in `ci.yml`, `ci-update.yml` and `ci-docker-install.yml`.
+The Enterprise packages ask for a license in the wizard: `ci.yml` passes the `LICENSE_ENTERPRISE` secret as `WS_LICENSE`;
+without a license the checks that need a login are skipped.
 
 Supported OS: RHEL 9, CentOS 9 Stream/10, Debian 12/13, Ubuntu 22.04/24.04/26.04 (authoritative list in README, auto-updated by CI)
 

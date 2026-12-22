@@ -164,6 +164,7 @@ jobs:
         timeout-minutes: 30
         env:
           WS_EDITION: ${{ github.event.inputs.installationtype || 'WORKSPACE_ENTERPRISE' }}
+          WS_LICENSE: ${{ secrets.LICENSE_ENTERPRISE }}
           SMOKE_TITLE: ${{ matrix.name }}
           SMOKE_ARTIFACTS: ${{ runner.temp }}/smoke-artifacts
         run: bash smoke-test.sh
