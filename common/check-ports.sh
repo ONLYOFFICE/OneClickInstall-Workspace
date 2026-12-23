@@ -2,6 +2,9 @@
 
 set -e
 
+# The entry scripts of earlier releases do not load the shared helpers
+declare -F die >/dev/null || { echo "Error: a new version of the installer was released, download it again and start it" >&2; exit 1; }
+
 cat<<EOF
 
 #######################################
@@ -9,37 +12,6 @@ cat<<EOF
 #######################################
 
 EOF
-
-# Prints the installed package matching a name or glob on DEB, or a name or provided capability on RPM
-dependency_installed() {
-	local MATCHED
-	if command -v dpkg-query >/dev/null 2>&1; then
-		MATCHED=$(dpkg-query -W -f='${Package} ${db:Status-Status}\n' "$1" 2>/dev/null | awk '$2 == "installed" { print $1; exit }')
-	else
-		MATCHED=$(rpm -q --whatprovides --qf '%{NAME}\n' "$1" 2>/dev/null) || return 1
-		MATCHED=${MATCHED%%$'\n'*}
-	fi
-	[ -n "${MATCHED}" ] && echo "${MATCHED}"
-}
-
-package_installed() {
-	if command -v dpkg-query >/dev/null 2>&1; then
-		[ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null)" = "installed" ]
-	else
-		rpm -q "$1" >/dev/null 2>&1
-	fi
-}
-
-# Prints the requested TCP ports that already have a listener, comma separated
-get_used_ports() {
-	ss -H -lnt | awk -v ports="$*" '
-		BEGIN { count = split(ports, required, " ") }
-		{ sub(/^.*:/, "", $4); busy[$4] = 1 }
-		END {
-			for (index_port = 1; index_port <= count; index_port++)
-				if (required[index_port] in busy) { printf "%s%s", separator, required[index_port]; separator = ", " }
-		}'
-}
 
 # Sets <variable> to true when one of the packages is installed, otherwise requires the ports to be free
 check_component() {
@@ -66,13 +38,7 @@ check_component() {
 	fi
 }
 
-if ! command -v ss >/dev/null 2>&1; then
-	if command -v dpkg-query >/dev/null 2>&1; then
-		apt-get install -yq -o DPkg::Lock::Timeout=60 iproute2
-	else
-		${package_manager} -y install iproute
-	fi
-fi
+install_ss
 
 # A dependency that is already installed gets reused by install-preq, so its port is expected to be busy
 DOCUMENT_SERVER_PORTS="8083 8000 8080"
@@ -91,10 +57,10 @@ add_dependency_port() {
 
 if [ "${UPDATE}" != "true" ]; then
 	# Debian and RPM distros use different PostgreSQL server package names.
-	if command -v dpkg-query >/dev/null 2>&1; then
-		add_dependency_port 5432 postgresql 'postgresql-[0-9]*'
-	else
+	if is_rpm_host; then
 		add_dependency_port 5432 postgresql-server
+	else
+		add_dependency_port 5432 postgresql 'postgresql-[0-9]*'
 	fi
 	add_dependency_port 5672 rabbitmq-server
 	add_dependency_port 6379 redis-server redis valkey

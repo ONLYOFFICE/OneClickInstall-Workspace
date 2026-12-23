@@ -9,9 +9,9 @@ Bash/Shell, Docker, MySQL (8.x for new installs), Elasticsearch, Mono/.NET, Redi
 ## Project Structure
 
 ```
-workspace-install.sh              — Workspace Edition entry point
-workspace-enterprise-install.sh   — Enterprise Edition entry point
-groups-install.sh                 — Groups (Community Server) entry point
+workspace-install.sh              — Entry point, installs the edition of its INSTALLATION_TYPE line
+workspace-enterprise-install.sh   — Calls workspace-install.sh for the Enterprise Edition; s3-release.yml publishes a complete script instead
+groups-install.sh                 — The same for Groups (Community Server)
 install.sh                        — Main Docker installer
 install-Debian.sh                 — Debian package installer wrapper
 install-RedHat.sh                 — RedHat package installer wrapper
@@ -19,17 +19,18 @@ install-Debian/                   — Debian-specific scripts
   bootstrap.sh                    — System bootstrap
   install-preq.sh                 — Prerequisites (APT)
   install-app.sh                  — App installation
-  tools.sh                        — OS detection, hardware check call, hold_package_version
+  tools.sh                        — Architecture, OS and hardware checks, OS detection, hold_package_version
 install-RedHat/                   — RedHat-specific scripts
   bootstrap.sh                    — System bootstrap
   install-preq.sh                 — Prerequisites (YUM)
   install-app.sh                  — App installation
-  tools.sh                        — Hardware check call, interactive confirmation helper
+  tools.sh                        — Architecture, OS and hardware checks, interactive confirmation helper
 common/                           — Scripts shared by the DEB and RPM installers
   check-ports.sh                  — Installed-component detection and port checks (ss)
   swap.sh                         — Swap file creation (fallocate, dd fallback)
-  hardware.sh                     — Hardware requirements check
-  validate.sh                     — Argument validation for the DEB and RPM wrappers
+  lib.sh                          — Errors, validation, random strings, installed packages, hardware and port checks
+  deb.sh, rpm.sh                  — apt and debconf helpers; repositories, pinned keys and PostgreSQL authentication on RPM
+  docs-db.sh                      — PostgreSQL database and user of Docs, values saved in local.json
   logging.sh                      — Wrapper log: masked command line, host summary, compacted output kept after a failed run
 tests/vagrant/                    — Vagrant multi-OS test infrastructure
 tests/docker-args/                — Expected docker calls of install.sh and their check against a fake docker (tests/fake-bin)
@@ -105,6 +106,8 @@ Supported OS: RHEL 9, CentOS 9 Stream/10, Debian 12/13, Ubuntu 22.04/24.04/26.04
 ## Key Patterns
 
 - Entry point scripts (`workspace-install.sh`, etc.) route to `install.sh` for Docker or `install-{Debian,RedHat}.sh` for packages
+- The DEB and RPM entry scripts load every part with `load_part` (local with `--localscripts true`, otherwise downloaded); set a variable for other parts with a plain assignment (`export` for child processes), `declare` would keep it inside the function
+- `common/lib.sh`, `deb.sh`, `rpm.sh`, `docs-db.sh` and `logging.sh` are the same in OneClickInstall-Docs and DocSpace-buildtools, `swap.sh` in DocSpace-buildtools (apart from the license header): change all the copies
 - `install.sh` manages full Docker lifecycle: network creation, volume management, container orchestration
 - Custom overlay network `onlyoffice` for inter-service communication
 - Hardware checks: 4 CPU cores, 8GB RAM, 40GB disk, 6GB swap minimum

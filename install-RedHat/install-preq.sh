@@ -183,7 +183,7 @@ yum -y install epel-release \
 # These packages can upgrade OpenSSL past the installed OpenSSH; repair it now so a failure below does not leave the host without SSH
 repair_openssh_after_openssl_upgrade
 
-[ "$(rpm -q --qf '%{VERSION}' nodejs | cut -d. -f1)" = "${NODEJS_MAJOR}" ] || { echo "Node.js ${NODEJS_MAJOR} was not installed, check the NodeSource repository"; exit 1; }
+[ "$(rpm -q --qf '%{VERSION}' nodejs | cut -d. -f1)" = "${NODEJS_MAJOR}" ] || die "Node.js ${NODEJS_MAJOR} was not installed, check the NodeSource repository"
 
 yum versionlock mono-complete
 rpm -q elasticsearch || yum install -y elasticsearch-7.16.3-1
@@ -213,10 +213,9 @@ package_services="${REDIS_PACKAGE} mysqld elasticsearch"
 if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
 	{ yum check-update postgresql; PSQLExitCode=$?; } || true
 
-	#add rabbitmq & erlang repo; the RabbitMQ mirrors have no el/10 build yet, el/9 packages install fine on el10
-	RABBITMQ_DIST=$REV; [ "$REV" = "10" ] && RABBITMQ_DIST="9"
-	add_rabbitmq_repo "$RABBITMQ_DIST" || exit 1
-	add_erlang_repo "$RABBITMQ_DIST" || exit 1
+	#add rabbitmq & erlang repo
+	add_rabbitmq_repo "$REV" || exit 1
+	setup_erlang "$REV"
 
 	if rpm -q rabbitmq-server; then
 		if [ "$(yum list installed rabbitmq-server | awk '/rabbitmq-server/ {gsub(/@/, "", $NF); print $NF}')" != "$(repoquery rabbitmq-server --qf='%{repoid}' | tail -n 1)" ]; then
@@ -244,8 +243,7 @@ if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
 	fi
 	postgresql-setup --initdb || true
 
-	sed -E -i "s/(host\s+(all|replication)\s+all\s+(127\.0\.0\.1\/32|\:\:1\/128)\s+)(ident|trust|md5)/\1scram-sha-256/" /var/lib/pgsql/data/pg_hba.conf
-	sed -i "s/^#\?password_encryption = .*/password_encryption = 'scram-sha-256'/" /var/lib/pgsql/data/postgresql.conf
+	configure_postgres_auth
 
 	package_services+=" rabbitmq-server postgresql"
 fi
