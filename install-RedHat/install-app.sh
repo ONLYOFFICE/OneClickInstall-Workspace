@@ -260,7 +260,7 @@ if [ "$UPDATE" = "true" ] && [ "$COMMUNITY_SERVER_INSTALLED" = "true" ]; then
 
 			if [[ $COMMUNITY_CHECK_UPDATE -eq $UPDATE_AVAILABLE_CODE ]]; then
 				yumdownloader ${package_sysname}-communityserver
-				COMMUNITY_UPDATED_VERSION=${package_sysname}-communityserver*
+				COMMUNITY_UPDATED_VERSION="${package_sysname}-communityserver*"
 			fi
 		elif [ "${package_manager}" = "apt-get" ]; then
 			COMMUNITY_INSTALLED_VERSION=$(apt-cache policy ${package_sysname}-communityserver | awk 'NR==2{print $2}')

@@ -32,6 +32,8 @@ common/                           — Scripts shared by the DEB and RPM installe
   validate.sh                     — Argument validation for the DEB and RPM wrappers
   logging.sh                      — Wrapper log: masked command line, host summary, compacted output kept after a failed run
 tests/vagrant/                    — Vagrant multi-OS test infrastructure
+tests/docker-args/                — Expected docker calls of install.sh and their check against a fake docker (tests/fake-bin)
+tests/lint/                       — Check of the files shared with the other OneClickInstalls
 tests/smoke/                      — Smoke test of an installed portal (smoke.py), shared by the Vagrant, Docker and Windows checks
 ```
 
@@ -74,6 +76,10 @@ onlyoffice-elasticsearch         — Search and indexing
 ## Testing
 
 ```bash
+# Static checks of a pull request: syntax, ShellCheck (rules in .shellcheckrc), the docker calls of install.sh
+git ls-files '*.sh' tests/fake-bin | xargs shellcheck --severity=warning
+bash tests/docker-args/check.sh            # --update records the calls after a deliberate change
+
 # Vagrant-based multi-OS testing
 cd tests/vagrant
 TEST_CASE='--local-install' OS='base-ubuntu2204' vagrant up
@@ -86,8 +92,13 @@ bash tests/vagrant/smoke-test.sh                                       # the VM 
 WS_SERVICES=docker bash tests/smoke/run-smoke.sh                       # Docker installation on this host
 ```
 
+Pull request checks: `.gitea/workflows/lint.yml` runs in Gitea, where the pull requests are; the workflows of `.github/workflows` run only on the GitHub mirror (Gitea ignores that directory while `.gitea/workflows` exists). A ShellCheck warning or error fails it; a rule is switched off for all scripts in `.shellcheckrc`, for one place with a `# shellcheck disable=` line. `tests/docker-args/check.sh` runs `install.sh` against the fake CLI `tests/fake-bin/docker` (no Docker, no root) and compares every call that changes something with `tests/docker-args/expected/`; add a scenario to `tests/docker-args/scenarios.sh` for a new option. `tests/lint/shared-files.sh` lists the files that must stay identical in OneClickInstall-Docs and DocSpace-buildtools; its `Shared files` job is red until all of them have the same change (compared with their `develop` on GitHub), do not make it a required check.
+
 The smoke test completes the first-run wizard (`WS_ADMIN_EMAIL`, `WS_ADMIN_PASSWORD`), so run it on a test
 installation only. CI runs it after the health check in `ci.yml`, `ci-update.yml` and `ci-docker-install.yml`.
+The `Update` job of `ci-docker-install.yml` (not on `master`) first installs the published `install.sh` with its images and passes the
+wizard, then updates with the script of the branch: the wizard must not appear again (`WS_WIZARD_PASSED`), the owner
+has to log in with the same password.
 
 Supported OS: RHEL 9, CentOS 9 Stream/10, Debian 12/13, Ubuntu 22.04/24.04/26.04 (authoritative list in README, auto-updated by CI)
 

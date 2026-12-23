@@ -17,8 +17,17 @@ on:
 
 jobs:
   Install-Workspace-Docker:
+    name: ${{ matrix.scenario }} Workspace
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Update starts from the published installer and its images; on master they are the same as the tested ones
+        scenario: ${{ fromJSON(github.ref == 'refs/heads/master' && '["Install"]' || '["Install", "Update"]') }}
+    env:
+      # The variables of Community Server that an update has to keep
+      kept_settings: '^(DOCUMENT_SERVER_JWT_|MYSQL_SERVER_|ONLYOFFICE_CORE_MACHINEKEY=)'
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -42,9 +51,28 @@ jobs:
           # The installer refuses ports that are taken; name their owners when a runner image holds one
           sudo ss -Hltnp | awk '$4 ~ /:(80|443|5222)$/' || true
 
+      - name: Install the published version
+        if: matrix.scenario == 'Update'
+        run: |
+          curl -fsSL --retry 3 --max-time 60 -o published-install.sh https://download.onlyoffice.com/install/install.sh
+          # DOCKER_CONFIG holds the login of this runner, and the wizard of WORKSPACE needs no license file
+          sudo DOCKER_CONFIG="$HOME/.docker" bash -x published-install.sh -it WORKSPACE -skiphc true -ims false </dev/null
+
+          # The owner created here has to log in after the update
+          password="Smoke-$(openssl rand -hex 12)"
+          echo "::add-mask::$password"
+          echo "WS_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          WS_ADMIN_PASSWORD="$password" WS_SERVICES=docker SMOKE_ONLY=wizard_and_login SMOKE_TITLE="Docker, published version" bash tests/smoke/run-smoke.sh
+          # The smoke test skips a wizard it cannot pass, and the update would then be blamed for it
+          portal_page=$(curl -sSL --max-time 60 -o /dev/null -w '%{url_effective}' http://localhost/)
+          [[ ${portal_page,,} != *wizard.aspx* ]] || { echo "::error::The wizard of the published version was not passed"; exit 1; }
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' onlyoffice-community-server | grep -E "$kept_settings" | sort > "$RUNNER_TEMP/settings-before"
+          [ -s "$RUNNER_TEMP/settings-before" ] || { echo "::error::No settings of Community Server were found"; exit 1; }
+
       - name: Test Workspace Docker scripts
         env:
           DOCKER_AUTH_KEY: ${{ secrets.DOCKER_AUTH_KEY }}
+          UPDATE: ${{ matrix.scenario == 'Update' }}
         run: |
           if [ "$GITHUB_REF" = "refs/heads/master" ]; then
             sudo bash -x install.sh -skiphc true -ims false </dev/null || exit $?
@@ -52,7 +80,7 @@ jobs:
             # The password reaches the installer in its environment, and the installer keeps the registry calls out of the trace
             IFS=':' read -r USERNAME OCI_REGISTRY_PASSWORD <<< "$(echo "$DOCKER_AUTH_KEY" | base64 -d)"
             export OCI_REGISTRY_PASSWORD
-            sudo --preserve-env=OCI_REGISTRY_PASSWORD bash -x install.sh -skiphc true -ims false -un "$USERNAME" \
+            sudo --preserve-env=OCI_REGISTRY_PASSWORD bash -x install.sh -skiphc true -ims false -u "$UPDATE" -un "$USERNAME" \
               -ci onlyoffice/4testing-communityserver -cpi onlyoffice/4testing-controlpanel -di onlyoffice/4testing-documentserver </dev/null || exit $?
           fi
           echo -n "Waiting for all containers to start..."
@@ -69,12 +97,23 @@ jobs:
           done
           [ "$error" -eq 0 ] || { echo "Timeout. Some containers failed."; exit 1; }
 
+      - name: Verify the update
+        if: matrix.scenario == 'Update'
+        run: |
+          for component in community-server control-panel document-server; do
+            image=$(docker inspect -f '{{.Config.Image}}' "onlyoffice-$component")
+            [[ $image == "onlyoffice/4testing-${component//-/}:"* ]] || { echo "::error::onlyoffice-$component was not updated, it runs $image"; exit 1; }
+          done
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' onlyoffice-community-server | grep -E "$kept_settings" | sort \
+            | cmp - "$RUNNER_TEMP/settings-before" || { echo "::error::The update changed the settings of Community Server"; exit 1; }
+
       - name: Smoke test
         timeout-minutes: 30
         env:
           WS_SERVICES: docker
           WS_XMPP: localhost:5222
-          SMOKE_TITLE: Docker
+          WS_WIZARD_PASSED: ${{ matrix.scenario == 'Update' }}
+          SMOKE_TITLE: Docker, ${{ matrix.scenario }}
           SMOKE_ARTIFACTS: ${{ runner.temp }}/smoke-artifacts
         run: bash tests/smoke/run-smoke.sh
 
@@ -82,7 +121,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: smoke-docker
+          name: smoke-docker-${{ matrix.scenario }}
           path: ${{ runner.temp }}/smoke-artifacts/
           if-no-files-found: ignore
           retention-days: 7

@@ -837,7 +837,7 @@ check_kernel () {
 	CUR_STR_ARR=$(echo $KERNEL | grep -Po "[0-9]+\.[0-9]+\.[0-9]+" | tr "." " ");
 	for CUR_STR_ITEM in $CUR_STR_ARR
 	do
-		CUR_NUM_ARR=(${CUR_NUM_ARR[@]} $CUR_STR_ITEM)
+		CUR_NUM_ARR+=("$CUR_STR_ITEM")
 	done
 
 	INDEX=0;
@@ -969,21 +969,21 @@ check_ports () {
 	fi
 
 	if [ "$INSTALL_COMMUNITY_SERVER" == "true" ]; then
-		ARRAY_PORTS=(${ARRAY_PORTS[@]} "$COMMUNITY_PORT" "443" "5222");
+		ARRAY_PORTS+=("$COMMUNITY_PORT" "443" "5222");
 	elif [ "$INSTALL_DOCUMENT_SERVER" == "true" ]; then
 		if [ "${USE_AS_EXTERNAL_SERVER}" == "true" ]; then
-			ARRAY_PORTS=(${ARRAY_PORTS[@]} "$COMMUNITY_PORT" "443");
+			ARRAY_PORTS+=("$COMMUNITY_PORT" "443");
 		fi
 	fi
 
 	if [ "$INSTALL_MAIL_SERVER" == "true" ]; then
-		ARRAY_PORTS=(${ARRAY_PORTS[@]} "25" "143" "587" "465" "993" "995" "4190");
+		ARRAY_PORTS+=("25" "143" "587" "465" "993" "995" "4190");
 
 		if [ "${USE_AS_EXTERNAL_SERVER}" == "true" ]; then
-			ARRAY_PORTS=(${ARRAY_PORTS[@]} "8081");
+			ARRAY_PORTS+=("8081");
 
 			if [[ -z ${MYSQL_HOST} ]]; then
-				ARRAY_PORTS=(${ARRAY_PORTS[@]} "3306");
+				ARRAY_PORTS+=("3306");
 			fi
 		fi
 	fi
@@ -1030,7 +1030,7 @@ check_docker_version () {
 
 	for CUR_STR_ITEM in $CUR_STR_ARR
 	do
-		CUR_NUM_ARR=(${CUR_NUM_ARR[@]} $CUR_STR_ITEM)
+		CUR_NUM_ARR+=("$CUR_STR_ITEM")
 	done
 
 	INDEX=0;
@@ -1261,6 +1261,8 @@ get_current_image_version () {
 	docker inspect --format='{{.Config.Image}}' "$1" | sed -nE 's/^.+:([^:/]+)$/\1/p'
 }
 
+# It compares only the first volume; the repaired check comes with the split of this file
+# shellcheck disable=SC2068,SC2128,SC2206,SC2207
 check_bindings () {
 	if [[ -z "$1" ]]; then
 		echo "container id is empty";
@@ -1433,7 +1435,7 @@ install_document_server () {
 			fi
 
 			if [ "$CURRENT_IMAGE_NAME" != "$DOCUMENT_IMAGE_NAME" ] || ([ "$CURRENT_IMAGE_VERSION" != "$DOCUMENT_VERSION" ] || [ "$SKIP_VERSION_CHECK" == "true" ]); then
-				check_bindings $DOCUMENT_SERVER_ID "/etc/$PRODUCT,/var/lib/$PRODUCT,/var/lib/postgresql,/usr/share/fonts/truetype/custom,/var/lib/rabbitmq,/var/lib/redis";
+				check_bindings $DOCUMENT_SERVER_ID "/etc/$PRODUCT,/etc/letsencrypt,/var/lib/$PRODUCT,/var/lib/postgresql,/usr/share/fonts/truetype/custom,/var/lib/rabbitmq,/var/lib/redis";
 				docker exec ${DOCUMENT_CONTAINER_NAME} bash /usr/bin/documentserver-prepare4shutdown.sh
 				remove_container ${DOCUMENT_CONTAINER_NAME}
 			else
@@ -2466,7 +2468,7 @@ check_vsyscall () {
 	CUR_STR_ARR=$(echo $KERNEL | grep -Po "[0-9]+\.[0-9]+\.[0-9]+" | tr "." " ");
 	for CUR_STR_ITEM in $CUR_STR_ARR
 	do
-		CUR_NUM_ARR=(${CUR_NUM_ARR[@]} $CUR_STR_ITEM)
+		CUR_NUM_ARR+=("$CUR_STR_ITEM")
 	done
 
 	INDEX=0;
