@@ -2241,17 +2241,17 @@ remove_container () {
 	fi
 }
 
-# Loads an image archive and prints the name and the version of one image in it. $2 is a part of the expected name, $3 the required tag, $4 the preferred tag
+# Loads an image archive and prints the name and the version of one image in it. $2 is a part of the expected name, $3 the required tag, $4 the preferred tag, $5 the preferred name when $2 fits several images
 load_image_archive () {
 	local LOAD_OUTPUT IMAGE
 	LOAD_OUTPUT=$(docker load -i "$1") || { echo "Failed to load the image archive $1" >&2; exit 1; }
 	echo "$LOAD_OUTPUT" >&2
 	# The best image is sorted last: the expected name first of all, then the preferred tag, then the newest release
-	IMAGE=$(sed -n 's/^Loaded image: //p' <<< "$LOAD_OUTPUT" | awk -F: -v name="$2" -v required="${3:-}" -v preferred="${4:-}" '
+	IMAGE=$(sed -n 's/^Loaded image: //p' <<< "$LOAD_OUTPUT" | awk -F: -v name="$2" -v required="${3:-}" -v preferred="${4:-}" -v edition="${5:-$2}" '
 		required == "" || $NF == required {
 			version = ($NF ~ /^[0-9]+([.][0-9]+)+$/) ? $NF : 0
 			release = version != 0 && $NF !~ /^99[.]/
-			named = index($0, name) > 0
+			named = (index($0, name) > 0) + (index($0, edition ":") > 0)
 			wanted = preferred != "" && $NF == preferred
 			print named, wanted, release, version, $0
 		}' | sort -k1,1n -k2,2n -k3,3n -k4,4V | tail -n 1 | cut -d ' ' -f 5)
@@ -2282,8 +2282,9 @@ pull_mysql_server () {
 
 pull_document_server () {
 	if file_exists "${DOCUMENT_IMAGE_NAME}"; then
-		local REQUESTED_VERSION="$DOCUMENT_VERSION"
-		LOADED_IMAGE=$(load_image_archive "$DOCUMENT_IMAGE_NAME" documentserver "$DOCUMENT_VERSION") || exit 1
+		local REQUESTED_VERSION="$DOCUMENT_VERSION" EDITION="documentserver"
+		[ "$INSTALLATION_TYPE" != "WORKSPACE_ENTERPRISE" ] || EDITION="documentserver-ee"
+		LOADED_IMAGE=$(load_image_archive "$DOCUMENT_IMAGE_NAME" documentserver "$DOCUMENT_VERSION" "" "$EDITION") || exit 1
 		read -r DOCUMENT_IMAGE_NAME DOCUMENT_VERSION <<< "$LOADED_IMAGE"
 		# The version of a tag such as latest is not known, so only a numeric one is checked
 		if [[ -z "$REQUESTED_VERSION" && "$DOCUMENT_VERSION" =~ ^[0-9.]+$ ]]; then

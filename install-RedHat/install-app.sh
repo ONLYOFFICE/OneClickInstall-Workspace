@@ -268,6 +268,8 @@ if systemctl is-active --quiet firewalld; then
 	firewall-cmd --permanent --zone=public --add-service=http
 	firewall-cmd --permanent --zone=public --add-service=https
 	systemctl restart firewalld.service
+elif package_installed firewalld; then
+	warn "firewalld is not running: allow the http and https services in it before you start it"
 fi
 
 systemctl restart nginx
