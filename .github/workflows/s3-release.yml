@@ -18,6 +18,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - name: Creating additional scripts
+        run: |
+          # In the repository these two only call workspace-install.sh, users download a complete script
+          create_wrapper() {
+            sed "s/^INSTALLATION_TYPE=.*/INSTALLATION_TYPE=\"$1\"/" workspace-install.sh > "$2"
+            # Never publish a wrapper that does not parse or still installs another edition
+            bash -n "$2"
+            grep -qx "INSTALLATION_TYPE=\"$1\"" "$2" || { echo "::error::$2: the default edition was not set to $1"; exit 1; }
+          }
+          create_wrapper GROUPS groups-install.sh
+          create_wrapper WORKSPACE_ENTERPRISE workspace-enterprise-install.sh
+
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
         with:
@@ -27,15 +39,21 @@ jobs:
        
       - name: Upload scripts
         run: | 
-             aws s3 cp . ${{ secrets.AWS_BUCKER_URL }}/install/ \
-                --recursive \
-                --acl public-read \
-                --content-type application/x-sh \
-                --metadata-directive REPLACE \
-                --exclude "*" \
+             upload() {
+                aws s3 cp . ${{ secrets.AWS_BUCKER_URL }}/install/ \
+                   --recursive \
+                   --acl public-read \
+                   --content-type application/x-sh \
+                   --metadata-directive REPLACE \
+                   --exclude "*" \
+                   "$@"
+             }
+
+             # The shared helpers go first, so that a new entry script never looks for a file that is not published yet
+             upload --include="common/*"
+             upload \
                 --include="install-RedHat/*" \
                 --include="install-Debian/*" \
-                --include="common/*" \
                 --include="install.sh" \
                 --include="install-Debian.sh" \
                 --include="install-RedHat.sh" \

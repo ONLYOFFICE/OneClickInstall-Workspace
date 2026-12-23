@@ -2,6 +2,9 @@
 
 set -e
 
+# The entry scripts of earlier releases do not load the shared helpers
+declare -F die >/dev/null || { echo "Error: a new version of the installer was released, download it again and start it" >&2; exit 1; }
+
 cat<<EOF
 
 #######################################
@@ -21,13 +24,13 @@ fi
 
 # Stop here when a service fails: the Document Server update would otherwise wait for RabbitMQ forever
 for SVC in $package_services; do
-		systemctl start "$SVC" || { echo "Failed to start ${SVC}, see: systemctl status ${SVC}; journalctl -u ${SVC}" >&2; exit 1; }
+		systemctl start "$SVC" || die "failed to start ${SVC}, see: systemctl status ${SVC}; journalctl -u ${SVC}"
 		systemctl enable "$SVC"
 done
 
 # A running server applies the rules changed by install-preq.sh only after a reload, which a role created by the Docs install below needs too
 if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
-	systemctl reload postgresql || echo "Warning: could not reload PostgreSQL, see: systemctl status postgresql; journalctl -u postgresql" >&2
+	systemctl reload postgresql || warn "could not reload PostgreSQL, see: systemctl status postgresql; journalctl -u postgresql"
 	repair_docs_db_login
 fi
 
@@ -111,51 +114,62 @@ if [ "${MYSQL_FIRST_TIME_INSTALL}" = "true" ]; then
 # For UPDATE: migrate root from mysql_native_password to caching_sha2_password (removed in MySQL 8.4)
 elif [ "$UPDATE" = "true" ] && [ "$COMMUNITY_SERVER_INSTALLED" = "true" ]; then
 	DIR="/var/www/${package_sysname}/WebStudio"
-	wait_cmd() { for i in $(seq 30); do "$@" >/dev/null 2>&1 && return; sleep 1; done; }
+	# The arguments may hold a password, so only the command name is printed
+	wait_cmd() { for _ in $(seq 30); do "$@" >/dev/null 2>&1 && return; sleep 1; done; echo "Error: ${1} did not succeed within 30 seconds" >&2; return 1; }
+	mysql_is_local() { [[ "$MYSQL_SERVER_HOST" =~ ^(localhost|127\.0\.0\.1)$ ]]; }
+	# Stops the temporary server, which accepts any login, and starts the regular one, also after a failed migration
+	restore_mysql_service() { kill "$MYSQLD_TMP_PID" 2>/dev/null || true; wait "$MYSQLD_TMP_PID" 2>/dev/null || true; systemctl start mysqld || true; }
 
 	MYSQL_SERVER_HOST=$(grep -oP "Server=[^\";]*" "$DIR/web.connections.config" | head -1 | cut -d'=' -f2);
 	MYSQL_SERVER_DB_NAME=$(grep -oP "Database=[^\";]*" "$DIR/web.connections.config" | head -1 | cut -d'=' -f2);
 	MYSQL_SERVER_USER=$(grep -oP "User ID=[^\";]*" "$DIR/web.connections.config" | head -1 | cut -d'=' -f2);
-	MYSQL_SERVER_PASS=$(grep -oP "Password=[^\";]*" "$DIR/web.connections.config" | head -1 | cut -d'=' -f2);
+	# The password may hold "=" and XML entities, whose semicolon does not end it
+	MYSQL_SERVER_PASS=$(grep -oP 'Password=\K(&(amp|lt|gt|quot|apos);|[^";])*' "$DIR/web.connections.config" | head -1 | sed "s/&lt;/</g; s/&gt;/>/g; s/&quot;/\"/g; s/&apos;/'/g; s/&amp;/\&/g")
 
-	if { [ "$MYSQL_SERVER_HOST" = "localhost" ] || [ "$MYSQL_SERVER_HOST" = "127.0.0.1" ]; } && \
-	   mysql -h"$MYSQL_SERVER_HOST" -u"$MYSQL_SERVER_USER" -p"$MYSQL_SERVER_PASS" -e ";" 2>&1 | grep -q "mysql_native_password"; then
+	if mysql_is_local && mysql -h"$MYSQL_SERVER_HOST" -u"$MYSQL_SERVER_USER" -p"$MYSQL_SERVER_PASS" -e ";" 2>&1 | grep -q "mysql_native_password"; then
 		# A pending start job can cancel the stop, so repeat it until no mysqld is left
 		timeout 60 bash -c "while pgrep -x mysqld >/dev/null; do systemctl stop mysqld 2>/dev/null || systemctl kill mysqld; sleep 1; done"
-		mysqld --user=mysql --skip-grant-tables --skip-networking &
-		MYSQLD_TMP_PID=$!
-		wait_cmd mysqladmin ping --silent
-		kill -0 "$MYSQLD_TMP_PID" 2>/dev/null || { echo "Temporary mysqld failed to start"; exit 1; }
-		mysql -uroot -e "UPDATE mysql.user SET plugin='caching_sha2_password', authentication_string='' WHERE User='${MYSQL_SERVER_USER}';"
-		kill "$MYSQLD_TMP_PID" 2>/dev/null || true; wait "$MYSQLD_TMP_PID" 2>/dev/null || true
+		(
+			mysqld --user=mysql --skip-grant-tables --skip-networking &
+			MYSQLD_TMP_PID=$!
+			trap restore_mysql_service EXIT
+			{ wait_cmd mysqladmin ping --silent && kill -0 "$MYSQLD_TMP_PID" 2>/dev/null; } || die "temporary mysqld failed to start"
+			MYSQL_SQL_PASS=${MYSQL_SERVER_PASS//\\/\\\\}
+			MYSQL_SQL_PASS=${MYSQL_SQL_PASS//\'/\'\'}
+			MYSQL_ACCOUNTS=""
+			while IFS= read -r MYSQL_ACCOUNT; do
+				MYSQL_ACCOUNTS+="${MYSQL_ACCOUNTS:+, }${MYSQL_ACCOUNT} IDENTIFIED WITH caching_sha2_password BY '${MYSQL_SQL_PASS}'"
+			done < <(mysql -uroot -NBr -e "SELECT CONCAT(QUOTE(User), '@', QUOTE(Host)) FROM mysql.user WHERE User='${MYSQL_SERVER_USER}' AND plugin='mysql_native_password';")
+			# One statement changes all the accounts or none, so a failure leaves nobody without a password; stdin keeps it off the command line
+			mysql -uroot <<< "FLUSH PRIVILEGES; ALTER USER ${MYSQL_ACCOUNTS};"
+		)
 
-		systemctl start mysqld
-		wait_cmd mysqladmin ping --silent
-		# Its password was just cleared, so the user logs in without one and sets it back; the plugin is already set and any user may change its own password
-		mysql -u"${MYSQL_SERVER_USER}" -e "ALTER USER USER() IDENTIFIED BY '${MYSQL_SERVER_PASS}';"
 		wait_cmd mysql -h"$MYSQL_SERVER_HOST" -u"$MYSQL_SERVER_USER" -p"$MYSQL_SERVER_PASS" -e ";"
+	fi
+
+	# Earlier versions of this migration restored the password of only one account of the user, and they changed only a local server
+	if mysql_is_local && [ -n "$MYSQL_SERVER_PASS" ]; then
+		MYSQL_EMPTY_ACCOUNTS=$(mysql -h"$MYSQL_SERVER_HOST" -u"$MYSQL_SERVER_USER" -p"$MYSQL_SERVER_PASS" -NBe "SELECT CONCAT(User, '@', Host) FROM mysql.user WHERE User='${MYSQL_SERVER_USER}' AND plugin='caching_sha2_password' AND authentication_string='';" 2>/dev/null) || \
+			warn "could not check the MySQL accounts of ${MYSQL_SERVER_USER} for empty passwords, as a MySQL administrator run: SELECT User, Host FROM mysql.user WHERE User='${MYSQL_SERVER_USER}' AND plugin='caching_sha2_password' AND authentication_string=''"
+		[ -z "$MYSQL_EMPTY_ACCOUNTS" ] || warn "these MySQL accounts have no password, set one with ALTER USER: ${MYSQL_EMPTY_ACCOUNTS//$'\n'/ }"
 	fi
 fi
 
 if [ "$INSTALLATION_TYPE" != "GROUPS" ] && [ "$DOCUMENT_SERVER_INSTALLED" = "false" ]; then
-	declare -x DS_PORT=${DS_PORT:-8083}
+	export DS_PORT=${DS_PORT:-8083}
 	DS_COMMON_NAME=${DS_COMMON_NAME:-ds}
 
-	declare -x JWT_ENABLED=${JWT_ENABLED:-true}
-	declare -x JWT_SECRET="$(cat /dev/urandom | tr -dc A-Za-z0-9 | head -c 32)"
-	declare -x JWT_HEADER="AuthorizationJwt"
+	export JWT_ENABLED=${JWT_ENABLED:-true}
+	export JWT_SECRET="$(random_string 32)"
+	export JWT_HEADER="AuthorizationJwt"
 
 	ds_configure_args=()
 	ds_pkg_name="${package_sysname}-documentserver"
 	if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
-		DS_DB_NAME=${DS_DB_NAME:-$DS_COMMON_NAME}
-		DS_DB_USER=${DS_DB_USER:-$DS_COMMON_NAME}
+		# setup_docs_db would use a saved or a random password, Workspace keeps the default one
 		DS_DB_PWD=${DS_DB_PWD:-$DS_COMMON_NAME}
 
-		if ! su - postgres -s /bin/bash -c "psql -lqt" | cut -d \| -f 1 | grep -q "${DS_DB_NAME}"; then
-			su - postgres -s /bin/bash -c "psql -c \"CREATE USER ${DS_DB_USER} WITH password '${DS_DB_PWD}';\""
-			su - postgres -s /bin/bash -c "psql -c \"CREATE DATABASE ${DS_DB_NAME} OWNER ${DS_DB_USER};\""
-		fi
+		setup_docs_db "${DS_DB_HOST:-localhost}"
 
 		ds_configure_args=(
 			--databasehost "${DS_DB_HOST:-localhost}"
@@ -178,7 +192,7 @@ fi
 
 if [ "$CONTROL_PANEL_INSTALLED" = "false" ]; then
 
-	declare -x CONTROLPANEL_DB_PORT=${CONTROLPANEL_DB_PORT:-8082}
+	export CONTROLPANEL_DB_PORT=${CONTROLPANEL_DB_PORT:-8082}
 
 	${package_manager} -y install ${package_sysname}-controlpanel
 
@@ -197,7 +211,7 @@ if [ "$UPDATE" = "true" ] && [ "$COMMUNITY_SERVER_INSTALLED" = "true" ]; then
 
 			if [[ $COMMUNITY_CHECK_UPDATE -eq $UPDATE_AVAILABLE_CODE ]]; then
 				yumdownloader ${package_sysname}-communityserver
-				COMMUNITY_UPDATED_VERSION=${package_sysname}-communityserver*
+				COMMUNITY_UPDATED_VERSION="${package_sysname}-communityserver*"
 			fi
 		elif [ "${package_manager}" = "apt-get" ]; then
 			COMMUNITY_INSTALLED_VERSION=$(apt-cache policy ${package_sysname}-communityserver | awk 'NR==2{print $2}')
@@ -222,71 +236,22 @@ if [ "$UPDATE" = "true" ] && [ "$COMMUNITY_SERVER_INSTALLED" = "true" ]; then
 	fi
 fi
 
+# Answers the MySQL questions of a package's configure script and fails when the script does. communityserver-configure.sh and xmppserver-configure.sh ask only these four, in this order, and read nothing else from stdin
+run_db_configure () {
+	printf '%s\n' "${MYSQL_SERVER_HOST}" "${MYSQL_SERVER_DB_NAME}" "${MYSQL_SERVER_USER}" "${MYSQL_SERVER_PASS}" | "$1" || die "$1 failed"
+}
+
 if [ "$COMMUNITY_SERVER_INSTALLED" = "false" ]; then
 
-	CS_DB_HOST=${MYSQL_SERVER_HOST}
-	CS_DB_NAME=${MYSQL_SERVER_DB_NAME}
-	CS_DB_USER=${MYSQL_SERVER_USER}
-	CS_DB_PWD=${MYSQL_SERVER_PASS}
-
 	${package_manager} -y install ${package_sysname}-communityserver
-	
-expect << EOF
-	
-	set timeout -1
-	log_user 1
-	
-	spawn communityserver-configure.sh
-	
-	expect -re "Host"
-	send "\025$CS_DB_HOST\r"
-	
-	expect -re "Database name"
-	send "\025$CS_DB_NAME\r"
-	
-	expect -re "User"
-	send "\025$CS_DB_USER\r"
-	
-	expect -re "Password"
-	send "\025$CS_DB_PWD\r"
-	
-	expect eof
-	
-EOF
+	run_db_configure communityserver-configure.sh
 	COMMUNITY_SERVER_INSTALLED="true";
 fi
 
 if [ "$INSTALLATION_TYPE" != "GROUPS" ] && [ "$XMPP_SERVER_INSTALLED" = "false" ]; then
 
-	XMPP_SERVER_DB_HOST=${MYSQL_SERVER_HOST}
-	XMPP_SERVER_DB_NAME=${MYSQL_SERVER_DB_NAME}
-	XMPP_SERVER_DB_USER=${MYSQL_SERVER_USER}
-	XMPP_SERVER_DB_PWD=${MYSQL_SERVER_PASS}
-
 	${package_manager} -y install ${package_sysname}-xmppserver
-	
-expect << EOF
-	
-	set timeout -1
-	log_user 1
-	
-	spawn xmppserver-configure.sh
-	
-	expect -re "Host"
-	send "\025${XMPP_SERVER_DB_HOST}\r"
-	
-	expect -re "Database name"
-	send "\025${XMPP_SERVER_DB_NAME}\r"
-	
-	expect -re "User"
-	send "\025${XMPP_SERVER_DB_USER}\r"
-	
-	expect -re "Password"
-	send "\025${XMPP_SERVER_DB_PWD}\r"
-	
-	expect eof
-	
-EOF
+	run_db_configure xmppserver-configure.sh
 	XMPP_SERVER_INSTALLED="true";
 fi
 
@@ -299,7 +264,7 @@ sed 's/worker_connections.*/'"worker_connections ${NGINX_WORKER_CONNECTIONS};"'/
 
 [ "${MAKESWAP}" != "true" ] || make_swap_on_low_memory /app_swapfile
 
-if rpm -q "firewalld"; then
+if systemctl is-active --quiet firewalld; then
 	firewall-cmd --permanent --zone=public --add-service=http
 	firewall-cmd --permanent --zone=public --add-service=https
 	systemctl restart firewalld.service

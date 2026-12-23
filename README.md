@@ -186,14 +186,22 @@ sudo bash workspace-install.sh \
 ```bash
 sudo bash workspace-install.sh \
   --hub reg.example.com:5000 \
-  --username USER --password PASS
+  --username USER --password PASS \
+  --communityimage reg.example.com:5000/onlyoffice/communityserver \
+  --documentimage reg.example.com:5000/onlyoffice/documentserver \
+  --mailimage reg.example.com:5000/onlyoffice/mailserver \
+  --controlpanelimage reg.example.com:5000/onlyoffice/controlpanel
 ```
 The same without the password on the command line, where `ps` shows it to other users:
 ```bash
 read -rsp "Registry password: " OCI_REGISTRY_PASSWORD && export OCI_REGISTRY_PASSWORD
 sudo --preserve-env=OCI_REGISTRY_PASSWORD bash workspace-install.sh \
   --hub reg.example.com:5000 \
-  --username USER
+  --username USER \
+  --communityimage reg.example.com:5000/onlyoffice/communityserver \
+  --documentimage reg.example.com:5000/onlyoffice/documentserver \
+  --mailimage reg.example.com:5000/onlyoffice/mailserver \
+  --controlpanelimage reg.example.com:5000/onlyoffice/controlpanel
 ```
 
 ## 🖥 System Requirements

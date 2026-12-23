@@ -1,0 +1,52 @@
+name: Scripts
+
+on:
+  pull_request:
+    paths:
+      - '**.sh'
+      - '.shellcheckrc'
+      - 'tests/docker-args/**'
+      - 'tests/fake-bin/**'
+      - '.gitea/workflows/lint.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the syntax
+        run: git ls-files '*.sh' tests/fake-bin | xargs -n 1 bash -n
+
+      - name: Run ShellCheck
+        run: git ls-files '*.sh' tests/fake-bin | xargs shellcheck --severity=warning
+
+  docker-calls:
+    name: Docker calls
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare the docker calls of install.sh with the expected ones
+        run: bash tests/docker-args/check.sh
+
+  # Not a required check: it stays red until the other repositories get the same change
+  shared-files:
+    name: Shared files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare with the other OneClickInstalls
+        run: bash tests/lint/shared-files.sh workspace

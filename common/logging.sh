@@ -1,9 +1,9 @@
 #!/bin/bash
 
-# Installer output logging for the install entry scripts; keep it safe under set -e, workspace-install.sh runs with it
+# Installer output logging for the wrappers (docs-install.sh, workspace-install.sh, apps-install.sh); keep it bash 3.2 compatible (macOS runs the wrappers under the system bash) and safe under set -e. OneClickInstall-Docs, OneClickInstall-Workspace and DocSpace-buildtools have the same file: change all the copies, tests/lint/shared-files.sh compares them
 
 # Writes the host details support asks about first; every probe is best effort
-log_environment_summary () {
+log_environment_summary() {
     local OS_NAME CPU_COUNT MEMORY DOCKER_VERSION COMPOSE_VERSION
     if [[ "$OSTYPE" == darwin* ]]; then
         OS_NAME="macOS $(sw_vers -productVersion 2>/dev/null)"
@@ -28,14 +28,16 @@ log_environment_summary () {
 }
 
 # Creates LOG_FILE readable by root only, headed by the command line with secret values masked and the host summary
-start_log () {
+start_log() {
+    # The wrapper lists its secret parameters in LOG_SECRET_PARAMETERS, as -dp is a password in Apps and a port in Docs. Wrappers saved by users earlier do not, so then every secret parameter of the three products is masked
+    local SECRET_PARAMETERS="${LOG_SECRET_PARAMETERS:--p --password -js --jwtsecret -mk --machinekey -mysqlrp --mysqlrootpassword -mysqlp --mysqlpassword -mysqlmp --mysqlmailpassword -rdspass --redispassword -rbtpass --rabbitmqpassword -dp --dashboardspassword}"
     local MASK_NEXT="false" PARAMETER
     local MASKED_PARAMETERS=()
     for PARAMETER in "${@:2}"; do
         if [ "$MASK_NEXT" = "true" ]; then MASKED_PARAMETERS+=("***"); MASK_NEXT="false"; continue; fi
-        case "$PARAMETER" in
-            -p | --password | -js | --jwtsecret | -mk | --machinekey | -mysqlrp | --mysqlrootpassword | -mysqlp | --mysqlpassword | \
-            -mysqlmp | --mysqlmailpassword ) MASK_NEXT="true" ;;
+        case " ${SECRET_PARAMETERS} " in
+            *" ${PARAMETER} "* ) MASK_NEXT="true" ;;
+            *" ${PARAMETER%%=*} "* ) PARAMETER="${PARAMETER%%=*}=***" ;;
         esac
         MASKED_PARAMETERS+=("$PARAMETER")
     done
@@ -45,7 +47,7 @@ start_log () {
 }
 
 # Runs "bash <script> [parameters]" with its output saved to LOG_FILE and sets EXIT_CODE
-run_with_log () {
+run_with_log() {
     if [[ "$OSTYPE" != darwin* ]] && [ -t 0 ] && ! command -v script >/dev/null 2>&1 && command -v dnf >/dev/null 2>&1; then
         dnf -y install util-linux-script || true
     fi
@@ -63,7 +65,7 @@ run_with_log () {
 }
 
 # Removes the log after a successful run, otherwise compacts it and tells where it is
-finish_log () {
+finish_log() {
     [ -n "${LOG_FILE}" ] || return 0
     if [ "${EXIT_CODE:-0}" -eq 0 ]; then
         rm -f "${LOG_FILE}"
@@ -74,7 +76,7 @@ finish_log () {
 }
 
 # Replays carriage returns and cursor movements, so the saved log holds the final screen instead of every frame of progress bars and spinners
-compact_log () {
+compact_log() {
     if ( umask 077 && LC_ALL=C awk '
         BEGIN { ESC = "\033"; CONTROL = "[\r\b" ESC "]"; top = row = col = 0 }
         function emit(line) {
