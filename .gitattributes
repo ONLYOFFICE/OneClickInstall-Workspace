@@ -1,0 +1,5 @@
+*.sh text eol=lf
+
+# Keep the fake commands and the recorded docker calls LF so the shebang and the comparison work on Windows checkouts
+tests/fake-bin/* text eol=lf
+tests/docker-args/expected/* text eol=lf

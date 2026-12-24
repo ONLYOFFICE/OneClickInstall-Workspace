@@ -1,0 +1,203 @@
+#!/bin/bash
+# Fake Docker CLI for the tests of the installers: there is no daemon, it remembers the containers it was asked to run and answers questions about them.
+# State lives in $FAKE_DOCKER_STATE: docker.log (every call, one per line), changes.log (the calls that change something, one option per line, and the unexpected ones),
+# "running" (the daemon is up), containers/<name>/{image,env,binds,ports,hostname}, images (repo:tag lines) and "network".
+# FAKE_DOCKER_FAIL_RUN=<name> lets the start of this container fail. Keep this file compatible with bash 3.2, macOS runs it too.
+
+STATE="${FAKE_DOCKER_STATE:?FAKE_DOCKER_STATE is not set}"
+echo "docker $*" >> "$STATE/docker.log"
+
+# Sets CONTAINER to the state of a container; its ID is made from its name, so both lead there
+find_container () {
+    CONTAINER="$STATE/containers/${1#id-}"
+    [ -d "$CONTAINER" ] || { echo "Error: No such container: $1" >&2; exit 1; }
+}
+
+# A call without an answer here must not pass unnoticed, even when the installer hides its stderr
+unexpected_call () {
+    echo "Unexpected call: docker $*" | tee -a "$STATE/changes.log" >&2
+    exit 1
+}
+
+# Appends the call to changes.log, every option with its value on its own line and the content of an env file instead of its random name
+log_change () {
+    local ARG PREVIOUS_ARG="" SEPARATOR=" "
+    {
+        printf 'docker'
+        for ARG in "$@"; do
+            [ "$PREVIOUS_ARG" != "--env-file" ] || ARG="<$(tr '\n' ' ' < "$ARG" | sed 's/ $//')>"
+            [[ "$ARG" != -* ]] || SEPARATOR=$' \\\n    '
+            # The word after an option may be its value, so it stays on the same line
+            if [[ "$PREVIOUS_ARG" == -* && "$PREVIOUS_ARG" != *=* && "$ARG" != -* ]]; then
+                printf ' %s' "$ARG"
+            else
+                printf '%s%s' "$SEPARATOR" "$ARG"
+            fi
+            PREVIOUS_ARG="$ARG"
+        done
+        printf '\n'
+    } >> "$STATE/changes.log"
+}
+
+# The volumes that the real images declare
+image_volumes () {
+    case "$1" in
+        *documentserver*) echo "/etc/letsencrypt;/usr/share/fonts/truetype/custom;/var/lib/onlyoffice;/var/log/onlyoffice;/var/www/onlyoffice/Data;" ;;
+        *communityserver*) echo "/etc/letsencrypt;/sys/fs/cgroup;/var/lib/mysql;/var/log/onlyoffice;/var/www/onlyoffice/Data;" ;;
+        *controlpanel*) echo "/var/log/onlyoffice;" ;;
+        *mailserver*) echo "/etc/pki/tls/mailserver;/var/lib/mysql;/var/log;/var/vmail;" ;;
+    esac
+}
+
+run_container () {
+    local NAME="" CONTAINER
+    CONTAINER=$(mktemp -d "$STATE/new.XXXXXX")
+    touch "$CONTAINER/env" "$CONTAINER/binds" "$CONTAINER/ports" "$CONTAINER/hostname"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --name) NAME="$2"; shift ;;
+            -e) echo "$2" >> "$CONTAINER/env"; shift ;;
+            --env-file) cat "$2" >> "$CONTAINER/env"; shift ;;
+            -v) echo "$2" >> "$CONTAINER/binds"; shift ;;
+            -p) echo "$2" >> "$CONTAINER/ports"; shift ;;
+            -h) echo "$2" > "$CONTAINER/hostname"; shift ;;
+            --net | --stop-timeout | --cgroupns | --ulimit) shift ;;
+            -*) ;;
+            *) break ;;
+        esac
+        shift
+    done
+
+    # An option that this file does not know would leave its value here instead of the image
+    grep -qxF -- "$1" "$STATE/images" 2>/dev/null || { echo "Unable to find image '$1' locally" >&2; exit 125; }
+    echo "$1" > "$CONTAINER/image"
+    [ ! -d "$STATE/containers/$NAME" ] || { echo "The container name \"/$NAME\" is already in use" >&2; exit 125; }
+    mkdir -p "$STATE/containers"
+    mv "$CONTAINER" "$STATE/containers/$NAME"
+    # Docker keeps a created container that failed to start
+    [ "$NAME" != "${FAKE_DOCKER_FAIL_RUN:-}" ] || { echo "failed to start container $NAME" >&2; exit 125; }
+    echo "id-$NAME"
+}
+
+# $1 is the container, $2 the call with its format
+inspect_container () {
+    find_container "$1"
+    case "$2" in
+        *.Config.Image*) cat "$CONTAINER/image" ;;
+        *.HostConfig.Binds*) tr '\n' ';' < "$CONTAINER/binds"; echo ;;
+        *.Config.Volumes*) image_volumes "$(cat "$CONTAINER/image")" ;;
+        *"json .Config.Env"*) sed 's/.*/"&"/' "$CONTAINER/env" | paste -sd , - ;;
+        *.Config.Env*) cat "$CONTAINER/env" ;;
+        *.HostConfig.PortBindings*) sed -E 's/^(.*):([^:]*)$/"\2\/tcp":[{"HostPort":"\1"}]/' "$CONTAINER/ports" | paste -sd , - ;;
+        *.Image*) echo "sha256:$(cat "$CONTAINER/image")" ;;
+        *.Id*) echo "id-${CONTAINER##*/}" ;;
+        *) unexpected_call "$2" ;;
+    esac
+}
+
+exec_in_container () {
+    while [[ "$1" == -* ]]; do shift; done
+    find_container "$1"
+    shift
+    case "$*" in
+        "hostname -f") cat "$CONTAINER/hostname" ;;
+        "id -u ds") echo "109" ;;
+        *"show databases;"*) printf 'mysql\nonlyoffice\nonlyoffice_mailserver\n' ;;
+    esac
+}
+
+case "$1" in
+    run | exec | cp | start | restart | stop | rm | pull | load | login) log_change "$@" ;;
+    network | volume)
+        case "$2" in
+            create | rm) log_change "$@" ;;
+        esac
+        ;;
+esac
+
+case "$1" in
+    -v | --version)
+        echo "Docker version 27.3.1, build ce12230"
+        ;;
+    info)
+        [ -f "$STATE/running" ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
+        case "$*" in
+            *MemTotal*) echo "${FAKE_DOCKER_MEM:-17179869184}" ;;
+            *NCPU*) echo "${FAKE_DOCKER_CPU:-8}" ;;
+        esac
+        ;;
+    login)
+        cat > /dev/null
+        ;;
+    ps)
+        # docker ps -aqf name=<a part of the name>
+        NAME_PART="${!#}"
+        for CONTAINER in "$STATE"/containers/*"${NAME_PART#name=}"*; do
+            [ ! -d "$CONTAINER" ] || echo "id-${CONTAINER##*/}"
+        done
+        ;;
+    inspect)
+        if [ "$2" = "--type=image" ]; then
+            grep -qxF -- "${!#}" "$STATE/images" || exit 1
+            echo "sha256:${!#}"
+        else
+            inspect_container "${!#}" "$*"
+        fi
+        ;;
+    port)
+        # docker port <container> <port>
+        find_container "$2"
+        sed -n "s/^\(.*\):$3\$/0.0.0.0:\1/p" "$CONTAINER/ports"
+        ;;
+    network)
+        case "$2" in
+            ls) [ ! -f "$STATE/network" ] || printf 'NETWORK ID   NAME\nabc123       onlyoffice\n' ;;
+            inspect) [ -f "$STATE/network" ] || exit 1 ;;
+            create) touch "$STATE/network"; echo "abc123" ;;
+            rm) rm -f "$STATE/network" ;;
+        esac
+        ;;
+    volume)
+        [ "$2" = "rm" ] || unexpected_call "$@"
+        ;;
+    images)
+        cat "$STATE/images" 2>/dev/null
+        ;;
+    pull)
+        echo "$2" >> "$STATE/images"
+        ;;
+    load)
+        # docker load -i <file>, the file lists the images of the archive
+        cat "$3" >> "$STATE/images"
+        sed 's/^/Loaded image: /' "$3"
+        ;;
+    run)
+        shift
+        case "$*" in
+            # The installer asks an image for the owner of the license file
+            "--rm "*" passwd ds") echo "ds:x:109:111::/var/www/onlyoffice/documentserver:/bin/sh" ;;
+            *) run_container "$@" ;;
+        esac
+        ;;
+    exec)
+        shift
+        exec_in_container "$@"
+        ;;
+    cp)
+        # docker cp <container>:<path> <directory>
+        find_container "${2%%:*}"
+        mkdir -p "$3"
+        ;;
+    start | restart | stop)
+        find_container "$2"
+        echo "$2"
+        ;;
+    rm)
+        find_container "${!#}"
+        rm -r "$CONTAINER"
+        echo "${!#}"
+        ;;
+    *)
+        unexpected_call "$@"
+        ;;
+esac

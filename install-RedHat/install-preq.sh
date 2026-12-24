@@ -36,7 +36,8 @@ if [[ $exitCode -eq $UPDATE_AVAILABLE_CODE ]]; then
 fi
 
 if rpm -qa | grep -E 'mariadb.*(config|[0-9]+\.[0-9]+)' | grep -v 'connector' >/dev/null 2>&1; then
-   echo "$RES_MARIADB" && exit 0
+   echo "$RES_MARIADB" >&2
+   exit 1
 fi
 
 #Add EPEL and RPMFusion repository
@@ -91,7 +92,9 @@ yum-config-manager --disable 'mysql-*-lts-community' 'mysql-innovation-community
 yum-config-manager --enable mysql-8.4-lts-community mysql-tools-8.4-lts-community &>/dev/null || true
 
 #add mono repo
-rpm --import "http://keyserver.ubuntu.com/pks/lookup?op=get&search=0x3FA7E0328081BFF6A14DA29AA6A19B38D3D831EF" || true
+MONO_KEY_FINGERPRINT="3FA7E0328081BFF6A14DA29AA6A19B38D3D831EF"
+MONO_KEY_PATH="/etc/pki/rpm-gpg/RPM-GPG-KEY-mono"
+{ save_pinned_key "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x${MONO_KEY_FINGERPRINT}" "${MONO_KEY_FINGERPRINT}" "${MONO_KEY_PATH}" && rpm --import "${MONO_KEY_PATH}"; } || true
 curl -fsSL https://download.mono-project.com/repo/centos$MONOREV-stable.repo | tee /etc/yum.repos.d/mono-centos$MONOREV-stable.repo
 
 # mono-complete's libgdiplus0 needs libtiff.so.5, dropped from CentOS 10 with no upstream compat package; vendor it from CentOS Stream 9
@@ -159,7 +162,6 @@ yum versionlock clear
 yum -y install epel-release \
 			python3 \
 			python3-pip \
-			expect \
 			nano \
 			htop \
 			${REDIS_PACKAGE} \
@@ -181,7 +183,7 @@ yum -y install epel-release \
 # These packages can upgrade OpenSSL past the installed OpenSSH; repair it now so a failure below does not leave the host without SSH
 repair_openssh_after_openssl_upgrade
 
-[ "$(rpm -q --qf '%{VERSION}' nodejs | cut -d. -f1)" = "${NODEJS_MAJOR}" ] || { echo "Node.js ${NODEJS_MAJOR} was not installed, check the NodeSource repository"; exit 1; }
+[ "$(rpm -q --qf '%{VERSION}' nodejs | cut -d. -f1)" = "${NODEJS_MAJOR}" ] || die "Node.js ${NODEJS_MAJOR} was not installed, check the NodeSource repository"
 
 yum versionlock mono-complete
 rpm -q elasticsearch || yum install -y elasticsearch-7.16.3-1
@@ -211,10 +213,9 @@ package_services="${REDIS_PACKAGE} mysqld elasticsearch"
 if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
 	{ yum check-update postgresql; PSQLExitCode=$?; } || true
 
-	#add rabbitmq & erlang repo; the RabbitMQ mirrors have no el/10 build yet, el/9 packages install fine on el10
-	RABBITMQ_DIST=$REV; [ "$REV" = "10" ] && RABBITMQ_DIST="9"
-	add_rabbitmq_repo "$RABBITMQ_DIST" || exit 1
-	add_erlang_repo "$RABBITMQ_DIST" || exit 1
+	#add rabbitmq & erlang repo
+	add_rabbitmq_repo "$REV" || exit 1
+	setup_erlang "$REV"
 
 	if rpm -q rabbitmq-server; then
 		if [ "$(yum list installed rabbitmq-server | awk '/rabbitmq-server/ {gsub(/@/, "", $NF); print $NF}')" != "$(repoquery rabbitmq-server --qf='%{repoid}' | tail -n 1)" ]; then
@@ -242,8 +243,7 @@ if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
 	fi
 	postgresql-setup --initdb || true
 
-	sed -E -i "s/(host\s+(all|replication)\s+all\s+(127\.0\.0\.1\/32|\:\:1\/128)\s+)(ident|trust|md5)/\1scram-sha-256/" /var/lib/pgsql/data/pg_hba.conf
-	sed -i "s/^#\?password_encryption = .*/password_encryption = 'scram-sha-256'/" /var/lib/pgsql/data/postgresql.conf
+	configure_postgres_auth
 
 	package_services+=" rabbitmq-server postgresql"
 fi

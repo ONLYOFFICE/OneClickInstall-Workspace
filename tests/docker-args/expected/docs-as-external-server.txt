@@ -1,0 +1,23 @@
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -es true -ics false -ims false -icp false -ies false
+docker network create \
+    --driver bridge \
+    onlyoffice
+docker pull onlyoffice/documentserver-ee:10.0.5
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-document-server \
+    --stop-timeout 60 \
+    -p 80:80 \
+    -p 443:443 \
+    -e JWT_ENABLED=false \
+    -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/Data \
+    -v /app/onlyoffice/DocumentServer/logs:/var/log/onlyoffice \
+    -v /app/onlyoffice/DocumentServer/fonts:/usr/share/fonts/truetype/custom \
+    -v /app/onlyoffice/DocumentServer/forgotten:/var/lib/onlyoffice/documentserver/App_Data/cache/files/forgotten \
+    onlyoffice/documentserver-ee:10.0.5
+exit code: 0
+

@@ -37,6 +37,8 @@ Env:
   WS_ADMIN_EMAIL      owner e-mail                               (default admin@example.com)
   WS_ADMIN_PASSWORD   owner password; set it when the wizard is already passed
                       (default: a random one, printed; masked in GitHub Actions)
+  WS_WIZARD_PASSED    true = the wizard must already be passed, as after an update: a portal
+                      that shows it again has lost its data
   WS_LICENSE          text of the license the wizard uploads when it asks for one (a CI secret)
   WS_LICENSE_FILE     file with that license, used when WS_LICENSE is empty
   WS_MAIL_SERVER      true = a Mail Server must be connected (Docker with the mail container)
@@ -83,6 +85,7 @@ DEFAULT_EXEC = {
 HOST_EXEC = shlex.split(os.environ.get("WS_EXEC", "")) or DEFAULT_EXEC.get(SERVICES, [])
 ADMIN_EMAIL = os.environ.get("WS_ADMIN_EMAIL", "admin@example.com")
 ADMIN_PASSWORD = os.environ.get("WS_ADMIN_PASSWORD", "")
+WIZARD_PASSED = os.environ.get("WS_WIZARD_PASSED", "").lower() == "true"
 LICENSE = os.environ.get("WS_LICENSE", "")
 LICENSE_FILE = os.environ.get("WS_LICENSE_FILE", "")
 MAIL_SERVER = os.environ.get("WS_MAIL_SERVER", "").lower() == "true"
@@ -387,6 +390,7 @@ def wizard_and_login():
     global ADMIN_PASSWORD
     path = need("start_path", "portal_responds")
     if "wizard.aspx" in path:
+        assert not WIZARD_PASSED, "the portal shows the wizard again: its data is lost"
         if not ADMIN_PASSWORD:
             ADMIN_PASSWORD = "Smoke-" + secrets.token_urlsafe(12)
             if os.environ.get("GITHUB_ACTIONS") == "true":
