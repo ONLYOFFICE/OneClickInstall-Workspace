@@ -2,16 +2,10 @@
 
 set -e
 
-# The entry scripts of earlier releases do not load the shared helpers
-declare -F die >/dev/null || { echo "Error: a new version of the installer was released, download it again and start it" >&2; exit 1; }
+# The entry scripts of earlier releases do not load all the shared helpers
+declare -F limit_nginx_workers >/dev/null || { echo "Error: a new version of the installer was released, download it again and start it" >&2; exit 1; }
 
-cat<<EOF
-
-#######################################
-#  CHECK PORTS
-#######################################
-
-EOF
+print_title "CHECK PORTS"
 
 # Sets <variable> to true when one of the packages is installed, otherwise requires the ports to be free
 check_component() {

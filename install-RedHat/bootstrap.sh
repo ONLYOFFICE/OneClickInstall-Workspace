@@ -2,14 +2,6 @@
 
 set -e
 
-cat<<EOF
+print_title "BOOTSTRAP"
 
-#######################################
-#  BOOTSTRAP
-#######################################
-
-EOF
-
-if ! rpm -q iproute; then
-	${package_manager} -y install iproute
-fi
+package_installed iproute || yum -y install iproute

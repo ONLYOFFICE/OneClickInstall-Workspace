@@ -2,53 +2,17 @@
 
 set -e
 
-# The entry scripts of earlier releases do not load the shared helpers
-declare -F die >/dev/null || { echo "Error: a new version of the installer was released, download it again and start it" >&2; exit 1; }
+# The entry scripts of earlier releases do not load all the shared helpers
+declare -F limit_nginx_workers >/dev/null || { echo "Error: a new version of the installer was released, download it again and start it" >&2; exit 1; }
 
-cat<<EOF
+print_title "BOOTSTRAP"
 
-#######################################
-#  BOOTSTRAP
-#######################################
+# sudo-ldap and sudo-rs have the command too, and the sudo package would replace sudo-ldap
+command -v sudo >/dev/null 2>&1 || install_missing_packages sudo
+install_missing_packages iproute2 dirmngr debconf-utils wget apt-transport-https locales
+# syslog-ng does the work of rsyslog
+package_installed syslog-ng || install_missing_packages rsyslog
 
-EOF
-
-if ! dpkg -l | grep -q "sudo"; then
-	apt_get install -yq sudo
-fi
-
-if ! dpkg -l | grep -q "iproute2"; then
-	apt_get install -yq iproute2
-fi
-
-if ! dpkg -l | grep -q "dirmngr"; then
-	apt_get install -yq dirmngr
-fi
-
-if ! dpkg -l | grep -q "debian-archive-keyring"; then
-	apt_get install -yq debian-archive-keyring || true
-fi
-
-if ! dpkg -l | grep -q "debconf-utils"; then
-	apt_get install -yq debconf-utils
-fi
-
-if ! dpkg -l | grep -q "wget"; then
-	apt_get install -yq wget
-fi
-
-if ! command -v locale-gen &> /dev/null; then
-	apt_get install -yq locales
-fi
-
-if ! dpkg -l | grep -q "apt-transport-https"; then
-	apt_get install -yq apt-transport-https
-fi
-
-if ! dpkg -l | grep -q "software-properties-common"; then
-	apt_get install -yq software-properties-common || true
-fi
-
-if ! dpkg -s syslog-ng &>/dev/null; then
-	apt_get install -yq rsyslog
-fi
+# Not every release has these packages
+install_missing_packages debian-archive-keyring || true
+install_missing_packages software-properties-common || true

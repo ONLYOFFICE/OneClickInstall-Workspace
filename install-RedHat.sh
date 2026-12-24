@@ -11,21 +11,6 @@ RES_CHECK_PORTS="please, make sure that the ports are free."
 RES_INSTALL_SUCCESS="Thank you for installing ONLYOFFICE."
 RES_PROPOSAL="You can now configure your portal using the Control Panel"
 RES_QUESTIONS="In case you have any questions contact us via http://support.onlyoffice.com or visit our forum at http://community.onlyoffice.com"
-RES_MARIADB="To continue the installation, you need to remove MariaDB"
-RES_CHOICE="Please, enter Y or N"
-RES_CHOICE_INSTALLATION="Continue installation [Y/N]? "
-
-res_unsupported_version() {
-    RES_UNSPPORTED_VERSION="You have an unsupported version of $DIST installed"
-    RES_SELECT_INSTALLATION="Select 'N' to cancel the ONLYOFFICE installation (recommended). Select 'Y' to continue installing ONLYOFFICE"
-    RES_ERROR_REMINDER="Please note, that if you continue with the installation, there may be errors"
-}
-
-res_rabbitmq_update() {
-    RES_RABBITMQ_VERSION="You have an old version of RabbitMQ installed. The update will cause the RabbitMQ database to be deleted."
-    RES_RABBITMQ_REMINDER="If you use the database only in the ONLYOFFICE configuration, then the update will be safe for you."
-    RES_RABBITMQ_INSTALLATION="Select 'Y' to install the new version of RabbitMQ (recommended). Select 'N' to keep the current version of RabbitMQ."
-}
 
 # Not taken from the environment
 MAKESWAP="true"
@@ -63,7 +48,7 @@ while [ "$1" != "" ]; do
         # An unknown parameter becomes an error in the next release
         -*=* ) echo "Warning: unknown parameter ${1%%=*} is ignored" >&2 ;;
         # Its value is skipped too, or a secret that starts with - would be printed as one more parameter. The name of the next parameter is not a value
-        -* ) echo "Warning: unknown parameter $1 is ignored" >&2; case $2 in [!-]* | *[!a-z_?-]* ) shift ;; esac ;;
+        -* ) echo "Warning: unknown parameter $1 is ignored" >&2; case $2 in '-?' ) ;; [!-]* | *[!a-z_-]* ) shift ;; esac ;;
     esac
     shift
 done
@@ -91,6 +76,7 @@ load_part() {
 }
 
 load_part common/lib.sh
+load_part common/community-server.sh
 
 validate_choice --installationtype "${INSTALLATION_TYPE}" GROUPS WORKSPACE WORKSPACE_ENTERPRISE
 validate_bool --update "${UPDATE}"

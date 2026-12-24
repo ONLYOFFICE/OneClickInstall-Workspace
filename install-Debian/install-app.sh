@@ -2,235 +2,170 @@
 
 set -e
 
-# The entry scripts of earlier releases do not load the shared helpers
-declare -F die >/dev/null || { echo "Error: a new version of the installer was released, download it again and start it" >&2; exit 1; }
+# The entry scripts of earlier releases do not load all the shared helpers
+declare -F limit_nginx_workers >/dev/null || { echo "Error: a new version of the installer was released, download it again and start it" >&2; exit 1; }
 
-cat<<EOF
+reconfigure_community_server() {
+    dpkg-reconfigure "${package_sysname}-communityserver"
+}
 
-#######################################
-#  INSTALL APP 
-#######################################
+# Prints the answer that the installed Docs package has to a question, or nothing: get_docs_answer <question>
+get_docs_answer() {
+    echo "GET $DS_COMMON_NAME/$1" | debconf-communicate 2>/dev/null | awk '$1 == 0 { sub(/^0 ?/, ""); print }'
+}
 
-EOF
-apt_get -y update
+# Installs another edition of Docs with the settings of the installed one: replace_docs_package <installed package> <new package>
+replace_docs_package() {
+    debconf-get-selections | grep "^$1[[:space:]]" | sed "s/^$1/$2/" | debconf-set-selections
 
-if [ "$UPDATE" = "true" ] && [ "$CONTROL_PANEL_INSTALLED" = "true" ]; then
-	apt_get install -y --only-upgrade ${package_sysname}-controlpanel
-fi
+    if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
+        # Keep the database settings the installed documentserver already has and fall back to the defaults only without them
+        DS_DB_NAME=${DS_DB_NAME:-$(get_docs_answer db-name)}
+        DS_DB_USER=${DS_DB_USER:-$(get_docs_answer db-user)}
+        DS_DB_HOST=${DS_DB_HOST:-$(get_docs_answer db-host)}
+        DS_DB_HOST=${DS_DB_HOST:-localhost}
+        DS_DB_PWD=${DS_DB_PWD:-$(get_docs_answer db-pwd)}
+        DS_DB_PWD=${DS_DB_PWD:-$DS_COMMON_NAME}
 
-if [ "$UPDATE" = "true" ] && [ "$DOCUMENT_SERVER_INSTALLED" = "true" ]; then	
-	ds_pkg_installed_name=$(dpkg -l | grep ${package_sysname}-documentserver | tail -n1 | awk '{print $2}');
+        # The documentserver-ee postinst only connects to PostgreSQL, so the role and the database must exist before it
+        setup_docs_db "$DS_DB_HOST"
+        set_debconf "$2" "$DS_COMMON_NAME/db-host" string "$DS_DB_HOST"
+        preseed_docs_db "$2"
+    fi
 
-	if [ "$INSTALLATION_TYPE" = "GROUPS" ]; then
-		apt_get remove -yq ${ds_pkg_installed_name};
+    apt_get remove -yq "$1"
+    apt_get install -yq "$2"
+    reconfigure_community_server
+}
 
-		DOCUMENT_SERVER_INSTALLED="false";
-		
-		DEBIAN_FRONTEND=noninteractive dpkg-reconfigure ${package_sysname}-communityserver		
+update_docs() {
+    local INSTALLED_PACKAGE DOCS_PACKAGE
+    INSTALLED_PACKAGE=$(installed_docs_package)
+    DOCS_PACKAGE=$(docs_package_name "$INSTALLATION_TYPE")
 
-	fi
+    if [ "$INSTALLATION_TYPE" = "GROUPS" ]; then
+        # Groups has no Docs
+        apt_get remove -yq "$INSTALLED_PACKAGE"
+        reconfigure_community_server
+    elif [ "$INSTALLED_PACKAGE" != "$DOCS_PACKAGE" ]; then
+        replace_docs_package "$INSTALLED_PACKAGE" "$DOCS_PACKAGE"
+    else
+        apt_get install -y --only-upgrade "$DOCS_PACKAGE"
+        # Re-apply the documentserver-ee settings (license path, trial) that communityserver skipped when configured earlier
+        if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ] && [ "$COMMUNITY_SERVER_INSTALLED" = "true" ] && grep -Eq 'key="license\.file\.path"[[:space:]]+value[[:space:]]*=[[:space:]]*""' "/var/www/${package_sysname}/WebStudio/web.appsettings.config"; then
+            reconfigure_community_server
+        fi
+    fi
+}
 
-	if [ "$INSTALLATION_TYPE" = "WORKSPACE" ]; then
-		ds_pkg_name="${package_sysname}-documentserver";
-	fi
+update_community_server() {
+    local CURRENT_VERSION AVAILABLE_VERSION
+    CURRENT_VERSION=$(dpkg-query -W -f='${Version}' "${package_sysname}-communityserver")
+    AVAILABLE_VERSION=$(apt-cache show "${package_sysname}-communityserver" | awk '/Version:/{print $2}' | sort -V | tail -n 1)
 
-	if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
-		ds_pkg_name="${package_sysname}-documentserver-ee";
-	fi
+    apt_get install -o DPkg::options::="--force-confnew" -y --only-upgrade "${package_sysname}-communityserver" elasticsearch=7.16.3
 
-	if [ -n "$ds_pkg_name" ]; then
-		if ! dpkg -l ${ds_pkg_name} &> /dev/null; then
-			# The documentserver-ee postinst only connects to PostgreSQL, so the role and the database must exist before it
-			if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
-				# Keep the database settings the installed documentserver already has and fall back to the defaults only without them
-				ds_debconf_answer () { echo "GET $DS_COMMON_NAME/$1" | debconf-communicate 2>/dev/null | awk '$1 == 0 { sub(/^0 ?/, ""); print }'; }
-				DS_DB_NAME=${DS_DB_NAME:-$(ds_debconf_answer db-name)}
-				DS_DB_USER=${DS_DB_USER:-$(ds_debconf_answer db-user)}
-				DS_DB_HOST=${DS_DB_HOST:-$(ds_debconf_answer db-host)}
-				DS_DB_PWD=${DS_DB_PWD:-$(ds_debconf_answer db-pwd)}
-				DS_DB_PWD=${DS_DB_PWD:-$DS_COMMON_NAME}
+    if [ "$CURRENT_VERSION" = "$AVAILABLE_VERSION" ] && [ "$CURRENT_MYSQL_VERSION" != "$AVAILABLE_MYSQL_VERSION" ]; then
+        reconfigure_community_server
+    fi
+}
 
-				setup_docs_db "${DS_DB_HOST:-localhost}"
-			fi
-			
-			debconf-get-selections | grep ^${ds_pkg_installed_name} | sed s/${ds_pkg_installed_name}/${ds_pkg_name}/g | debconf-set-selections
+install_docs() {
+    local DOCS_PACKAGE
+    DOCS_PACKAGE=$(docs_package_name "$INSTALLATION_TYPE")
+    # install_community_server passes the same JWT settings to its package, and Docs keeps those of its local.json from an earlier installation
+    DS_JWT_ENABLED=${DS_JWT_ENABLED:-true}
+    DS_JWT_SECRET=$(docs_jwt_secret)
+    DS_JWT_HEADER=$(docs_jwt_header)
 
-			if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
-				set_debconf "${ds_pkg_name}" "$DS_COMMON_NAME/db-host" select "${DS_DB_HOST:-localhost}"
-				set_debconf "${ds_pkg_name}" "$DS_COMMON_NAME/db-pwd" select "$DS_DB_PWD"
-				set_debconf "${ds_pkg_name}" "$DS_COMMON_NAME/db-user" select "$DS_DB_USER"
-				set_debconf "${ds_pkg_name}" "$DS_COMMON_NAME/db-name" select "$DS_DB_NAME"
-			fi
-						
-			apt_get remove -yq ${ds_pkg_installed_name}
-			
-			apt_get install -yq ${ds_pkg_name}
-			
-			DEBIAN_FRONTEND=noninteractive dpkg-reconfigure ${package_sysname}-communityserver	
-		else
-			apt_get install -y --only-upgrade ${ds_pkg_name};
+    set_debconf "$DOCS_PACKAGE" "$DS_COMMON_NAME/ds-port" string "${DS_PORT:-8083}"
+    preseed_docs_jwt "$DOCS_PACKAGE"
 
-			# Re-apply the documentserver-ee settings (license path, trial) that communityserver skipped when configured earlier
-			if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ] && [ "$COMMUNITY_SERVER_INSTALLED" = "true" ] && grep -Eq 'key="license\.file\.path"[[:space:]]+value[[:space:]]*=[[:space:]]*""' /var/www/${package_sysname}/WebStudio/web.appsettings.config; then
-				DEBIAN_FRONTEND=noninteractive dpkg-reconfigure ${package_sysname}-communityserver
-			fi
-		fi				
-	fi
-fi
+    if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
+        # setup_docs_db would use a saved or a random password, Workspace keeps the default one
+        DS_DB_PWD=${DS_DB_PWD:-$DS_COMMON_NAME}
+        # The package answers leave the database host at localhost
+        setup_docs_db localhost
+        preseed_docs_db "$DOCS_PACKAGE"
+    fi
 
-# For UPDATE: migrate root from mysql_native_password to caching_sha2_password (removed in MySQL 8.4)
-if [ "$UPDATE" = "true" ] && [ "$COMMUNITY_SERVER_INSTALLED" = "true" ]; then
-	DIR="/var/www/${package_sysname}/WebStudio"
-	# The arguments may hold a password, so only the command name is printed
-	wait_cmd() { for _ in $(seq 30); do "$@" >/dev/null 2>&1 && return; sleep 1; done; echo "Error: ${1} did not succeed within 30 seconds" >&2; return 1; }
-	mysql_is_local() { [[ "$MYSQL_SERVER_HOST" =~ ^(localhost|127\.0\.0\.1)$ ]]; }
-	# Stops the temporary server, which accepts any login, and starts the regular one, also after a failed migration
-	restore_mysql_service() { kill "$MYSQLD_TMP_PID" 2>/dev/null || true; wait "$MYSQLD_TMP_PID" 2>/dev/null || true; systemctl start mysql || true; }
+    apt_get install -yq "$DOCS_PACKAGE"
+}
 
-	MYSQL_SERVER_HOST=$(grep -oP "Server=[^\";]*" "$DIR/web.connections.config" | head -1 | cut -d'=' -f2);
-	MYSQL_SERVER_DB_NAME=$(grep -oP "Database=[^\";]*" "$DIR/web.connections.config" | head -1 | cut -d'=' -f2);
-	MYSQL_SERVER_USER=$(grep -oP "User ID=[^\";]*" "$DIR/web.connections.config" | head -1 | cut -d'=' -f2);
-	# The password may hold "=" and XML entities, whose semicolon does not end it
-	MYSQL_SERVER_PASS=$(grep -oP 'Password=\K(&(amp|lt|gt|quot|apos);|[^";])*' "$DIR/web.connections.config" | head -1 | sed "s/&lt;/</g; s/&gt;/>/g; s/&quot;/\"/g; s/&apos;/'/g; s/&amp;/\&/g")
+install_control_panel() {
+    set_debconf "${package_sysname}-controlpanel" "${package_sysname}-controlpanel/port" string "${CP_PORT:-8082}"
+    apt_get install -yq "${package_sysname}-controlpanel"
+}
 
-	if mysql_is_local && mysql -h"$MYSQL_SERVER_HOST" -u"$MYSQL_SERVER_USER" -p"$MYSQL_SERVER_PASS" -e ";" 2>&1 | grep -q "mysql_native_password"; then
-		# A pending start job can cancel the stop, so repeat it until no mysqld is left
-		timeout 60 bash -c "while pgrep -x mysqld >/dev/null; do systemctl stop mysql 2>/dev/null || systemctl kill mysql; sleep 1; done"
-		(
-			mysqld --user=mysql --skip-grant-tables --skip-networking &
-			MYSQLD_TMP_PID=$!
-			trap restore_mysql_service EXIT
-			{ wait_cmd mysqladmin ping --silent && kill -0 "$MYSQLD_TMP_PID" 2>/dev/null; } || die "temporary mysqld failed to start"
-			MYSQL_SQL_PASS=${MYSQL_SERVER_PASS//\\/\\\\}
-			MYSQL_SQL_PASS=${MYSQL_SQL_PASS//\'/\'\'}
-			MYSQL_ACCOUNTS=""
-			while IFS= read -r MYSQL_ACCOUNT; do
-				MYSQL_ACCOUNTS+="${MYSQL_ACCOUNTS:+, }${MYSQL_ACCOUNT} IDENTIFIED WITH caching_sha2_password BY '${MYSQL_SQL_PASS}'"
-			done < <(mysql -uroot -NBr -e "SELECT CONCAT(QUOTE(User), '@', QUOTE(Host)) FROM mysql.user WHERE User='${MYSQL_SERVER_USER}' AND plugin='mysql_native_password';")
-			# One statement changes all the accounts or none, so a failure leaves nobody without a password; stdin keeps it off the command line
-			mysql -uroot <<< "FLUSH PRIVILEGES; ALTER USER ${MYSQL_ACCOUNTS};"
-		)
+# Passes the MySQL settings to a package before its installation: preseed_mysql_connection <package>
+preseed_mysql_connection() {
+    set_debconf "$1" "$1/db-host" string "$MYSQL_SERVER_HOST"
+    set_debconf "$1" "$1/db-user" string "$MYSQL_SERVER_USER"
+    set_debconf "$1" "$1/db-pwd" password "$MYSQL_SERVER_PASS"
+    set_debconf "$1" "$1/db-name" string "$MYSQL_SERVER_DB_NAME"
+}
 
-		wait_cmd mysql -h"$MYSQL_SERVER_HOST" -u"$MYSQL_SERVER_USER" -p"$MYSQL_SERVER_PASS" -e ";"
-	fi
+install_community_server() {
+    local PACKAGE="${package_sysname}-communityserver"
+    set_debconf "$PACKAGE" "$PACKAGE/ds-jwt-enabled" boolean "$DS_JWT_ENABLED"
+    # The package declares the secret as a string
+    set_debconf "$PACKAGE" "$PACKAGE/ds-jwt-secret" string "$DS_JWT_SECRET"
+    set_debconf "$PACKAGE" "$PACKAGE/ds-jwt-secret-header" string "$DS_JWT_HEADER"
+    preseed_mysql_connection "$PACKAGE"
 
-	# Earlier versions of this migration restored the password of only one account of the user, and they changed only a local server
-	if mysql_is_local && [ -n "$MYSQL_SERVER_PASS" ]; then
-		MYSQL_EMPTY_ACCOUNTS=$(mysql -h"$MYSQL_SERVER_HOST" -u"$MYSQL_SERVER_USER" -p"$MYSQL_SERVER_PASS" -NBe "SELECT CONCAT(User, '@', Host) FROM mysql.user WHERE User='${MYSQL_SERVER_USER}' AND plugin='caching_sha2_password' AND authentication_string='';" 2>/dev/null) || \
-			warn "could not check the MySQL accounts of ${MYSQL_SERVER_USER} for empty passwords, as a MySQL administrator run: SELECT User, Host FROM mysql.user WHERE User='${MYSQL_SERVER_USER}' AND plugin='caching_sha2_password' AND authentication_string=''"
-		[ -z "$MYSQL_EMPTY_ACCOUNTS" ] || warn "these MySQL accounts have no password, set one with ALTER USER: ${MYSQL_EMPTY_ACCOUNTS//$'\n'/ }"
-	fi
-fi
+    apt_get install -yq "$PACKAGE"
+}
 
-if [ "$UPDATE" = "true" ] && [ "$COMMUNITY_SERVER_INSTALLED" = "true" ]; then
-	CURRENT_VERSION=$(dpkg-query -W -f='${Version}' "${package_sysname}-communityserver")
-	AVAILABLE_VERSION=$(apt-cache show "${package_sysname}-communityserver" | awk '/Version:/{print $2}' | sort -V | tail -n 1)
+install_xmpp_server() {
+    preseed_mysql_connection "${package_sysname}-xmppserver"
+    apt_get install -yq "${package_sysname}-xmppserver"
+    reconfigure_community_server
+}
 
-	apt_get install -o DPkg::options::="--force-confnew" -y --only-upgrade ${package_sysname}-communityserver elasticsearch=7.16.3
-	
-	if [[ "$CURRENT_VERSION" = "$AVAILABLE_VERSION" ]] && [[ "$CURRENT_MYSQL_VERSION" != "$AVAILABLE_MYSQL_VERSION" ]]; then
-		DEBIAN_FRONTEND=noninteractive dpkg-reconfigure ${package_sysname}-communityserver
-	fi
-fi
+configure_nginx() {
+    cp -f "/etc/nginx/includes/${package_sysname}-communityserver-nginx.conf.template" /etc/nginx/nginx.conf
+    limit_nginx_workers
 
-if [ "$UPDATE" = "true" ] && [ "$XMPP_SERVER_INSTALLED" = "true" ]; then
-	apt_get install -y --only-upgrade ${package_sysname}-xmppserver
-fi
-
-if [ "$INSTALLATION_TYPE" != "GROUPS" ] && [ "$DOCUMENT_SERVER_INSTALLED" = "false" ]; then
-	DS_PORT=${DS_PORT:-8083}
-	DS_COMMON_NAME=${DS_COMMON_NAME:-ds}
-
-	DS_JWT_ENABLED=${DS_JWT_ENABLED:-true}
-	DS_JWT_SECRET="$(random_string 32)"
-	DS_JWT_HEADER="AuthorizationJwt"
-
-	set_debconf "${package_sysname}-documentserver" "$DS_COMMON_NAME/ds-port" select "$DS_PORT"
-	set_debconf "${package_sysname}-documentserver" "$DS_COMMON_NAME/jwt-enabled" select "${DS_JWT_ENABLED}"
-	set_debconf "${package_sysname}-documentserver" "$DS_COMMON_NAME/jwt-secret" select "${DS_JWT_SECRET}"
-	set_debconf "${package_sysname}-documentserver" "$DS_COMMON_NAME/jwt-header" select "${DS_JWT_HEADER}"
-
-	ds_pkg_name="${package_sysname}-documentserver"
-	if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
-		# setup_docs_db would use a saved or a random password, Workspace keeps the default one
-		DS_DB_PWD=${DS_DB_PWD:-$DS_COMMON_NAME}
-
-		# The package answers below leave the database host at localhost
-		setup_docs_db localhost
-
-		set_debconf "${package_sysname}-documentserver" "$DS_COMMON_NAME/db-pwd" select "$DS_DB_PWD"
-		set_debconf "${package_sysname}-documentserver" "$DS_COMMON_NAME/db-user" select "$DS_DB_USER"
-		set_debconf "${package_sysname}-documentserver" "$DS_COMMON_NAME/db-name" select "$DS_DB_NAME"
-		
-		ds_pkg_name+="-ee"
-	fi
-	
-	apt_get install -yq "$ds_pkg_name"
-fi
-
-if [ "$CONTROL_PANEL_INSTALLED" = "false" ]; then
-	CP_PORT=${CP_PORT:-8082};
-
-	# setup default port
-	set_debconf "${package_sysname}-controlpanel" "${package_sysname}-controlpanel/port" select "$CP_PORT"
-
-	apt_get install -yq ${package_sysname}-controlpanel
-fi
-
-if [ "$COMMUNITY_SERVER_INSTALLED" = "false" ]; then
-	set_debconf "${package_sysname}" "${package_sysname}-communityserver/ds-jwt-enabled" select "${DS_JWT_ENABLED}"
-	set_debconf "${package_sysname}" "${package_sysname}-communityserver/ds-jwt-secret" select "${DS_JWT_SECRET}"
-	set_debconf "${package_sysname}" "${package_sysname}-communityserver/ds-jwt-secret-header" select "${DS_JWT_HEADER}"
-	set_debconf "${package_sysname}" "${package_sysname}-communityserver/db-host" select "${MYSQL_SERVER_HOST}"
-	set_debconf "${package_sysname}" "${package_sysname}-communityserver/db-user" select "${MYSQL_SERVER_USER}"
-	set_debconf "${package_sysname}" "${package_sysname}-communityserver/db-pwd" select "${MYSQL_SERVER_PASS}"
-	set_debconf "${package_sysname}" "${package_sysname}-communityserver/db-name" select "${MYSQL_SERVER_DB_NAME}"
-
-	apt_get install -yq ${package_sysname}-communityserver
-fi
-
-if [ "$INSTALLATION_TYPE" != "GROUPS" ] && [ "$XMPP_SERVER_INSTALLED" = "false" ]; then
-	set_debconf "${package_sysname}" "${package_sysname}-xmppserver/db-host" select "${MYSQL_SERVER_HOST}"
-	set_debconf "${package_sysname}" "${package_sysname}-xmppserver/db-user" select "${MYSQL_SERVER_USER}"
-	set_debconf "${package_sysname}" "${package_sysname}-xmppserver/db-pwd" select "${MYSQL_SERVER_PASS}"
-	set_debconf "${package_sysname}" "${package_sysname}-xmppserver/db-name" select "${MYSQL_SERVER_DB_NAME}"
-
-	apt_get install -yq ${package_sysname}-xmppserver
-	
-	DEBIAN_FRONTEND=noninteractive dpkg-reconfigure ${package_sysname}-communityserver
-
-fi
-
-NGINX_ROOT_DIR="/etc/nginx"
-
-cp -f ${NGINX_ROOT_DIR}/includes/${package_sysname}-communityserver-nginx.conf.template ${NGINX_ROOT_DIR}/nginx.conf
-
-NGINX_WORKER_PROCESSES=${NGINX_WORKER_PROCESSES:-$(grep processor /proc/cpuinfo | wc -l)};
-NGINX_WORKER_CONNECTIONS=${NGINX_WORKER_CONNECTIONS:-$(ulimit -n)};
-
-sed 's/^worker_processes.*/'"worker_processes ${NGINX_WORKER_PROCESSES};"'/' -i ${NGINX_ROOT_DIR}/nginx.conf
-sed 's/worker_connections.*/'"worker_connections ${NGINX_WORKER_CONNECTIONS};"'/' -i ${NGINX_ROOT_DIR}/nginx.conf
-
-if ! id "nginx" &>/dev/null; then
-	systemctl stop nginx
-
-	rm -dfr /var/log/nginx/*
-	rm -dfr /var/cache/nginx/*
-	useradd -s /bin/false nginx
-
-	systemctl start nginx
-else
-	systemctl restart nginx
-fi
+    if ! id nginx >/dev/null 2>&1; then
+        systemctl stop nginx
+        rm -dfr /var/log/nginx/* /var/cache/nginx/*
+        useradd -s /bin/false nginx
+    fi
+    systemctl restart nginx
+}
 
 # Docs 10.0.5+ admits only ds and the nginx workers' group to its data dir, and its postinst saw the nginx user from before the nginx.conf swap
-DS_DATA_DIR="/var/lib/${package_sysname}/documentserver"
-read -r NGINX_USER NGINX_GROUP _ < <(sed -n 's/^[[:space:]]*user[[:space:]]\+\([^;]*\);.*/\1/p' "${NGINX_ROOT_DIR}/nginx.conf" | head -n 1) || true
-NGINX_GROUP=${NGINX_GROUP:-$NGINX_USER}
-if [ -n "$NGINX_GROUP" ] && [ -d "$DS_DATA_DIR" ] && [[ "$(stat -L -c %A "$DS_DATA_DIR")" != *x ]] && [ "$(stat -L -c %G "$DS_DATA_DIR")" != "$NGINX_GROUP" ]; then
-	chgrp "$NGINX_GROUP" "$DS_DATA_DIR" || warn "could not give the nginx group ${NGINX_GROUP} access to ${DS_DATA_DIR}, Docs may answer 403"
+open_docs_data_to_nginx() {
+    local DATA_DIR="/var/lib/${package_sysname}/documentserver" NGINX_USER NGINX_GROUP
+    read -r NGINX_USER NGINX_GROUP _ < <(sed -n 's/^[[:space:]]*user[[:space:]]\+\([^;]*\);.*/\1/p' /etc/nginx/nginx.conf | head -n 1) || true
+    NGINX_GROUP=${NGINX_GROUP:-$NGINX_USER}
+    if [ -n "$NGINX_GROUP" ] && [ -d "$DATA_DIR" ] && [[ "$(stat -L -c %A "$DATA_DIR")" != *x ]] && [ "$(stat -L -c %G "$DATA_DIR")" != "$NGINX_GROUP" ]; then
+        chgrp "$NGINX_GROUP" "$DATA_DIR" || warn "could not give the nginx group ${NGINX_GROUP} access to ${DATA_DIR}, Docs may answer 403"
+    fi
+}
+
+print_title "INSTALL APP"
+
+apt_get -y update
+
+if [ "$UPDATE" = "true" ]; then
+    [ "$CONTROL_PANEL_INSTALLED" != "true" ] || apt_get install -y --only-upgrade "${package_sysname}-controlpanel"
+    [ "$DOCUMENT_SERVER_INSTALLED" != "true" ] || update_docs
+    if [ "$COMMUNITY_SERVER_INSTALLED" = "true" ]; then
+        read_community_server_connection
+        migrate_mysql_accounts mysql
+        update_community_server
+    fi
+    [ "$XMPP_SERVER_INSTALLED" != "true" ] || apt_get install -y --only-upgrade "${package_sysname}-xmppserver"
 fi
 
+[ "$INSTALLATION_TYPE" = "GROUPS" ] || [ "$DOCUMENT_SERVER_INSTALLED" != "false" ] || install_docs
+[ "$CONTROL_PANEL_INSTALLED" != "false" ] || install_control_panel
+[ "$COMMUNITY_SERVER_INSTALLED" != "false" ] || install_community_server
+[ "$INSTALLATION_TYPE" = "GROUPS" ] || [ "$XMPP_SERVER_INSTALLED" != "false" ] || install_xmpp_server
+
+configure_nginx
+open_docs_data_to_nginx
 [ "${MAKESWAP}" != "true" ] || make_swap_on_low_memory /app_swapfile
 
 echo ""

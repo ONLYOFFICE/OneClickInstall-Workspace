@@ -19,17 +19,19 @@ install-Debian/                   — Debian-specific scripts
   bootstrap.sh                    — System bootstrap
   install-preq.sh                 — Prerequisites (APT)
   install-app.sh                  — App installation
-  tools.sh                        — Architecture, OS and hardware checks, OS detection, hold_package_version
+  tools.sh                        — Architecture, OS and hardware checks, OS detection
 install-RedHat/                   — RedHat-specific scripts
   bootstrap.sh                    — System bootstrap
   install-preq.sh                 — Prerequisites (YUM)
   install-app.sh                  — App installation
-  tools.sh                        — Architecture, OS and hardware checks, interactive confirmation helper
+  tools.sh                        — Architecture, OS and hardware checks
 common/                           — Scripts shared by the DEB and RPM installers
   check-ports.sh                  — Installed-component detection and port checks (ss)
   swap.sh                         — Swap file creation (fallocate, dd fallback)
-  lib.sh                          — Errors, validation, random strings, installed packages, hardware and port checks
-  deb.sh, rpm.sh                  — apt and debconf helpers; repositories, pinned keys and PostgreSQL authentication on RPM
+  community-server.sh             — Community Server steps: MySQL account migration, god gem, number of nginx workers
+  lib.sh                          — Errors, titles, questions, validation, installed packages, services, hardware and port checks
+  deb.sh, rpm.sh                  — apt and debconf helpers; repositories, pinned keys, PostgreSQL and documentserver-configure on RPM
+  deb-repos.sh                    — MySQL, Node.js and Redis repositories of the DEB installer, exclusion from unattended upgrades
   docs-db.sh                      — PostgreSQL database and user of Docs, values saved in local.json
   logging.sh                      — Wrapper log: masked command line, host summary, compacted output kept after a failed run
 tests/vagrant/                    — Vagrant multi-OS test infrastructure
@@ -109,7 +111,7 @@ Supported OS: RHEL 9, CentOS 9 Stream/10, Debian 12/13, Ubuntu 22.04/24.04/26.04
 
 - Entry point scripts (`workspace-install.sh`, etc.) route to `install.sh` for Docker or `install-{Debian,RedHat}.sh` for packages
 - The DEB and RPM entry scripts load every part with `load_part` (local with `--localscripts true`, otherwise downloaded); set a variable for other parts with a plain assignment (`export` for child processes), `declare` would keep it inside the function
-- `common/lib.sh`, `deb.sh`, `rpm.sh`, `docs-db.sh` and `logging.sh` are the same in OneClickInstall-Docs and DocSpace-buildtools, `swap.sh` in DocSpace-buildtools (apart from the license header): change all the copies
+- `common/lib.sh`, `deb.sh`, `rpm.sh`, `docs-db.sh` and `logging.sh` are the same in OneClickInstall-Docs and DocSpace-buildtools, `deb-repos.sh` and `swap.sh` in DocSpace-buildtools (apart from the license header): change all the copies
 - `install.sh` manages full Docker lifecycle: network creation, volume management, container orchestration
 - Custom overlay network `onlyoffice` for inter-service communication
 - Hardware checks: 4 CPU cores, 8GB RAM, 40GB disk, 6GB swap minimum
