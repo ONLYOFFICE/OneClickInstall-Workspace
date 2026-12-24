@@ -172,6 +172,7 @@ run_script() {
         for SECRET in OCI_REGISTRY_PASSWORD OCI_JWT_SECRET; do
             [ -z "${!SECRET:+set}" ] || grep -q "${SECRET}" "${SCRIPT}" || {
                 echo "Error: ${SCRIPT} is older than this script and cannot take --password and --jwtsecret from it, use scripts of the same version" >&2
+                [ "${LOCAL_SCRIPTS}" == "true" ] || rm -f "${SCRIPT}"
                 exit 1
             }
         done

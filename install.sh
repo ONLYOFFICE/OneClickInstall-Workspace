@@ -2247,11 +2247,11 @@ load_image_archive () {
 	LOAD_OUTPUT=$(docker load -i "$1") || { echo "Failed to load the image archive $1" >&2; exit 1; }
 	echo "$LOAD_OUTPUT" >&2
 	# The best image is sorted last: the expected name first of all, then the preferred tag, then the newest release
-	IMAGE=$(sed -n 's/^Loaded image: //p' <<< "$LOAD_OUTPUT" | awk -F: -v name="$2" -v required="${3:-}" -v preferred="${4:-}" -v edition="${5:-$2}" '
+	IMAGE=$(sed -n 's/^Loaded image: //p' <<< "$LOAD_OUTPUT" | awk -F: -v name="$2" -v required="${3:-}" -v preferred="${4:-}" -v edition="${5:-}" '
 		required == "" || $NF == required {
 			version = ($NF ~ /^[0-9]+([.][0-9]+)+$/) ? $NF : 0
 			release = version != 0 && $NF !~ /^99[.]/
-			named = (index($0, name) > 0) + (index($0, edition ":") > 0)
+			named = (index($0, name) > 0) + (edition != "" && index($0, edition ":") > 0)
 			wanted = preferred != "" && $NF == preferred
 			print named, wanted, release, version, $0
 		}' | sort -k1,1n -k2,2n -k3,3n -k4,4V | tail -n 1 | cut -d ' ' -f 5)
