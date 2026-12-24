@@ -97,6 +97,8 @@ Pull request checks: `.gitea/workflows/lint.yml` runs in Gitea, where the pull r
 
 The smoke test completes the first-run wizard (`WS_ADMIN_EMAIL`, `WS_ADMIN_PASSWORD`), so run it on a test
 installation only. CI runs it after the health check in `ci.yml`, `ci-update.yml` and `ci-docker-install.yml`.
+The Enterprise packages ask for a license in the wizard: `ci.yml` passes the `LICENSE_ENTERPRISE` secret as `WS_LICENSE`;
+without a license the checks that need a login are skipped.
 The `Update` job of `ci-docker-install.yml` (not on `master`) first installs the published `install.sh` with its images and passes the
 wizard, then updates with the script of the branch: the wizard must not appear again (`WS_WIZARD_PASSED`), the owner
 has to log in with the same password.

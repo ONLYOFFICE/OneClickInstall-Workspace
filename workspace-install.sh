@@ -166,6 +166,19 @@ run_script() {
     if [ "${LOCAL_SCRIPTS}" != "true" ]; then
         curl -fsSL --retry 3 -O "${DOWNLOAD_URL_PREFIX}/${SCRIPT}" || { echo "Failed to download ${SCRIPT}"; exit 1; }
     fi
+    if [ "${SCRIPT}" == "install.sh" ]; then
+        local SECRET
+        # An install.sh of an earlier release does not read these variables, it would install without the value and say nothing
+        for SECRET in OCI_REGISTRY_PASSWORD OCI_JWT_SECRET; do
+            [ -z "${!SECRET:+set}" ] || grep -q "${SECRET}" "${SCRIPT}" || {
+                echo "Error: ${SCRIPT} is older than this script and cannot take --password and --jwtsecret from it, use scripts of the same version" >&2
+                [ "${LOCAL_SCRIPTS}" == "true" ] || rm -f "${SCRIPT}"
+                exit 1
+            }
+        done
+    elif [ -n "${OCI_REGISTRY_PASSWORD:+set}${OCI_JWT_SECRET:+set}" ]; then
+        echo "Warning: --password and --jwtsecret are parameters of the Docker version, they are ignored" >&2
+    fi
     if [ "${ENABLE_LOGGING}" == "true" ]; then
         run_with_log "${SCRIPT}" "${PARAMS[@]}"
     else

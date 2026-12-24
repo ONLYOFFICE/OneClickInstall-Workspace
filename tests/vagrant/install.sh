@@ -131,6 +131,9 @@ gpgkey=https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-8
 enabled=1
 EOF
       fi
+      # Repositories with a mirror list drop a mirror that stays below 100 kB/s for 15 seconds, the dnf default is 1 kB/s
+      sed -i '/^metalink=/a minrate=100k\ntimeout=15' /etc/yum.repos.d/*.repo
+      grep -Hc '^minrate=' /etc/yum.repos.d/*.repo || true
       [[ "${TEST_REPO_ENABLE}" == 'true' ]] && add_repo_rpm
       ;;
 
