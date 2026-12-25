@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs install.sh against a fake docker and compares the calls that change something with tests/docker-args/expected; it needs neither Docker nor root.
+# Runs install.sh against a fake docker and compares the calls that change something and the warnings with tests/docker-args/expected; it needs neither Docker nor root.
 # After a deliberate change of the calls run it with --update and review the diff of the expected files. The scenarios are in tests/docker-args/scenarios.sh, their names as arguments run only these.
 
 set -uo pipefail
@@ -69,7 +69,7 @@ scenario () {
     touch "$STATE/running"
 }
 
-# Runs the installer with the given arguments and appends its docker calls and exit code to the result of the scenario
+# Runs the installer with the given arguments and appends its docker calls, warnings and exit code to the result of the scenario
 run_installer () {
     [ "$SKIP_SCENARIO" = "false" ] || return 0
     : > "$STATE/changes.log"
@@ -79,6 +79,7 @@ run_installer () {
     {
         echo "\$ install.sh $*"
         cat "$STATE/changes.log"
+        grep '^Warning: ' "$STATE/output"
         echo "exit code: $RC"
         echo
     } >> "$ACTUAL"

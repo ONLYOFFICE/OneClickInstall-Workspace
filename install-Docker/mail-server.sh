@@ -50,19 +50,27 @@ check_vsyscall() {
     fi
 }
 
-install_mail_server() {
-    local MAIL_SERVER_ID MOVE_DATABASE="false"
-    MAIL_SERVER_ID=$(get_container_id "${MAIL_CONTAINER_NAME}")
-    if [ -z "${MAIL_SERVER_ID}" ]; then
+check_mail_server() {
+    if [ -z "$(get_container_id "${MAIL_CONTAINER_NAME}")" ]; then
         RESTART_COMMUNITY_SERVER="true"
-    elif [ "${UPDATE}" = "true" ] && mail_server_is_outdated; then
-        # The container was started with -h <domain>, old Docker versions split it into two settings
-        MAIL_DOMAIN_NAME=$(docker inspect --type=container --format='{{.Config.Hostname}}{{with .Config.Domainname}}.{{.}}{{end}}' "${MAIL_SERVER_ID}")
+    elif [ "${UPDATE}" = "true" ]; then
+        # Mail Server of old versions had the database in its own container, later ones know the address of the database server
+        [ -n "${MYSQL_HOST}" ] || [ -n "$(get_container_env "${MAIL_CONTAINER_NAME}" MYSQL_SERVER)" ] || mail_database_exists || MOVE_MAIL_SERVER_DATABASE="true"
+        ! mail_server_is_outdated || check_data_folder "${MAIL_CONTAINER_NAME}" "${BASE_DIR}/MailServer/data:/var/vmail"
+    fi
+}
+
+install_mail_server() {
+    local MAIL_SERVER_ID
+    MAIL_SERVER_ID=$(get_container_id "${MAIL_CONTAINER_NAME}")
+    if [ -n "${MAIL_SERVER_ID}" ]; then
+        if ! mail_server_is_outdated; then
+            start_installed_container "ONLYOFFICE MAIL SERVER" "${MAIL_SERVER_ID}"
+            return
+        fi
+        MAIL_DOMAIN_NAME=$(get_mail_domain)
         [ -n "${MAIL_DOMAIN_NAME}" ] || die "the domain of ${MAIL_CONTAINER_NAME} could not be read"
         remove_mail_server
-    else
-        start_installed_container "ONLYOFFICE MAIL SERVER" "${MAIL_SERVER_ID}"
-        return
     fi
     if [ -n "${MAIL_DOMAIN_NAME}" ]; then
         run_mail_server
@@ -71,13 +79,14 @@ install_mail_server() {
     fi
 }
 
-# Mail Server of old versions had the database in its own container, MOVE_DATABASE tells that it is still there
+# Prints the domain of the installed container: it was started with -h <domain>, old Docker versions split it into two settings
+get_mail_domain() {
+    docker inspect --type=container --format='{{.Config.Hostname}}{{with .Config.Domainname}}.{{.}}{{end}}' "${MAIL_CONTAINER_NAME}"
+}
+
+# An update brings another image or moves the database out of the container
 mail_server_is_outdated() {
-    if [ -z "${MYSQL_HOST}" ] && [ -n "$(get_container_id "${MYSQL_CONTAINER_NAME}")" ] && ! mail_database_exists; then
-        MOVE_DATABASE="true"
-        return 0
-    fi
-    needs_replacement "${MAIL_CONTAINER_NAME}" "${MAIL_IMAGE_NAME}" "${MAIL_VERSION}"
+    [ "${MOVE_MAIL_SERVER_DATABASE}" = "true" ] || component_is_outdated MAIL
 }
 
 mail_database_exists() {
@@ -86,7 +95,7 @@ mail_database_exists() {
 
 remove_mail_server() {
     warn_about_lost_data "${MAIL_CONTAINER_NAME}" /var/lib/mysql
-    [ "${MOVE_DATABASE}" != "true" ] || move_mail_server_database
+    [ "${MOVE_MAIL_SERVER_DATABASE}" != "true" ] || move_mail_server_database
     docker exec "${MAIL_CONTAINER_NAME}" service mysqld stop || echo "${MAIL_CONTAINER_NAME} mysqld service could not be stopped correctly."
     remove_container "${MAIL_CONTAINER_NAME}"
 }

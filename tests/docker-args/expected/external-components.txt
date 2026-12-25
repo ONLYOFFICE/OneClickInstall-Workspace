@@ -3,6 +3,7 @@ docker network create \
     --driver bridge \
     onlyoffice
 docker pull onlyoffice/controlpanel:3.6.2.554
+docker pull onlyoffice/communityserver:12.9.2.2000
 docker run \
     --net onlyoffice \
     -i \
@@ -18,7 +19,6 @@ docker run \
     -v /app/onlyoffice/ControlPanel/data:/var/www/onlyoffice/Data \
     -v /app/onlyoffice/ControlPanel/logs:/var/log/onlyoffice \
     onlyoffice/controlpanel:3.6.2.554
-docker pull onlyoffice/communityserver:12.9.2.2000
 docker run \
     --net onlyoffice \
     -i \

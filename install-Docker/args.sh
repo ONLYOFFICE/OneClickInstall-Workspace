@@ -45,7 +45,8 @@ UPDATE="false"
 # Stays empty without the parameter: an update then keeps the published ports of Elasticsearch
 USE_AS_EXTERNAL_SERVER=""
 
-COMMUNITY_PORT=80
+# Stays empty without the parameter: a stopped Community Server then keeps its port
+COMMUNITY_PORT=""
 HTTPS_PORT=443
 MAIL_PORTS=(25 143 587 465 993 995 4190)
 DOCUMENT_SERVER_HOST=""
@@ -78,6 +79,7 @@ HELP_TARGET="install.sh"
 START_FAILED="false"
 RESTART_COMMUNITY_SERVER="false"
 MOVE_COMMUNITY_SERVER_DATABASE="false"
+MOVE_MAIL_SERVER_DATABASE="false"
 ACTIVATE_COMMUNITY_SERVER_TRIAL="false"
 
 JWT_ENABLED=""

@@ -12,6 +12,11 @@ set_partner_data() {
     curl -fsSL --retry 3 -o "${BASE_DIR}/CommunityServer/data/json-data.txt" "${PARTNER_DATA_FILE}" || warn "failed to download the partner data ${PARTNER_DATA_FILE}"
 }
 
+# Runs after the checks of the other components, they find out whether the container is replaced
+check_community_server() {
+    ! community_server_is_outdated || check_data_folder "${COMMUNITY_CONTAINER_NAME}" "${BASE_DIR}/CommunityServer/data:/var/www/${PRODUCT}/Data"
+}
+
 install_community_server() {
     local COMMUNITY_SERVER_ID
     COMMUNITY_SERVER_ID=$(get_container_id "${COMMUNITY_CONTAINER_NAME}")
@@ -42,6 +47,8 @@ remove_community_server() {
     local INSTALLED_PORT
     warn_about_lost_data "${COMMUNITY_CONTAINER_NAME}" /var/lib/mysql
     INSTALLED_PORT=$(docker port "${COMMUNITY_CONTAINER_NAME}" 80 | sed 's/.*://' | head -n 1)
+    # docker port does not answer for a stopped container, --communityport can give it another port: "80/tcp":[{"HostIp":"","HostPort":"8080"}]
+    [ -n "${INSTALLED_PORT}${COMMUNITY_PORT}" ] || INSTALLED_PORT=$(docker inspect --type=container --format='{{json .HostConfig.PortBindings}}' "${COMMUNITY_CONTAINER_NAME}" | sed -nE 's/.*"80\/tcp":\[\{[^]]*"HostPort":"([0-9]+)".*/\1/p')
     COMMUNITY_PORT="${INSTALLED_PORT:-${COMMUNITY_PORT}}"
     docker exec "${COMMUNITY_CONTAINER_NAME}" service god stop || echo "${COMMUNITY_CONTAINER_NAME} god service could not be stopped correctly."
     docker exec "${COMMUNITY_CONTAINER_NAME}" service mysql stop || echo "${COMMUNITY_CONTAINER_NAME} mysql service could not be stopped correctly."
@@ -51,7 +58,7 @@ remove_community_server() {
 run_community_server() {
     # systemd in the container stops on SIGRTMIN+3 only and may need 30 s; by default Docker sends SIGTERM and kills it after 10 s
     local ARGS=(--stop-signal=SIGRTMIN+3 --stop-timeout 60)
-    ARGS+=(--privileged -p "${COMMUNITY_PORT}:80" -p "${HTTPS_PORT}:443" -p 5222:5222 --cgroupns host)
+    ARGS+=(--privileged -p "${COMMUNITY_PORT:-80}:80" -p "${HTTPS_PORT}:443" -p 5222:5222 --cgroupns host)
     add_database_settings
     add_mail_settings
     add_document_server_settings
@@ -99,6 +106,7 @@ add_mail_settings() {
     else
         ARGS+=(-e "MAIL_SERVER_API_HOST=${MAIL_CONTAINER_NAME}" -e "MAIL_SERVER_DB_HOST=${MAIL_CONTAINER_NAME}")
     fi
+    [ -n "${MAIL_DOMAIN_NAME}" ] || [ -z "$(get_container_id "${MAIL_CONTAINER_NAME}")" ] || MAIL_DOMAIN_NAME=$(get_mail_domain)
     [ -z "${MAIL_DOMAIN_NAME}" ] || ARGS+=(-e "MAIL_DOMAIN_NAME=${MAIL_DOMAIN_NAME}")
     ARGS+=(-e "MAIL_IMAPSYNC_START_DATE=${MAIL_IMAPSYNC_START_DATE}")
 }

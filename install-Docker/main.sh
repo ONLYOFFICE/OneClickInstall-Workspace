@@ -18,14 +18,14 @@ main() {
 
 # Exits when a port of the components to install is taken
 check_ports() {
-    local RESERVED_PORT PORTS=()
-    [[ "${COMMUNITY_PORT}" =~ ^[0-9]+$ ]] || die "Invalid community port ${COMMUNITY_PORT}"
+    local PORT="${COMMUNITY_PORT:-80}" RESERVED_PORT PORTS=()
+    [[ "${PORT}" =~ ^[0-9]+$ ]] || die "Invalid community port ${PORT}"
     for RESERVED_PORT in "${HTTPS_PORT}" 5222 25 143 587 4190 8081 3306; do
-        [ "${COMMUNITY_PORT}" -ne "${RESERVED_PORT}" ] || die "Community port ${COMMUNITY_PORT} is reserved. Select another port"
+        [ "${PORT}" -ne "${RESERVED_PORT}" ] || die "Community port ${PORT} is reserved. Select another port"
     done
 
     if [ "${INSTALL_COMMUNITY_SERVER}" = "true" ]; then
-        PORTS+=("${COMMUNITY_PORT}" "${HTTPS_PORT}" 5222)
+        PORTS+=("${PORT}" "${HTTPS_PORT}" 5222)
     elif [ "${INSTALL_DOCUMENT_SERVER}" = "true" ] && [ "${USE_AS_EXTERNAL_SERVER}" = "true" ]; then
         PORTS+=(80 "${HTTPS_PORT}")
     fi
@@ -53,43 +53,36 @@ check_host_port() {
     ! is_command_exists nc || nc -z -v -w5 "$1" "$2" >/dev/null 2>&1 || die "$1:$2 does not answer"
 }
 
-# Exits before the first change when a container that this run may replace keeps its data outside of the folder that the new one gets
-check_data_folders() {
-    [ "${INSTALL_COMMUNITY_SERVER}" != "true" ] || check_data_folder "${COMMUNITY_CONTAINER_NAME}" "${BASE_DIR}/CommunityServer/data:/var/www/${PRODUCT}/Data"
-    # An installation replaces only Community Server, to connect it to the added components
-    [ "${UPDATE}" = "true" ] || return 0
-    [ "${INSTALL_DOCUMENT_SERVER}" != "true" ] || check_data_folder "${DOCUMENT_CONTAINER_NAME}" "${BASE_DIR}/DocumentServer/data:/var/www/${PRODUCT}/Data"
-    [ "${INSTALL_MAIL_SERVER}" != "true" ] || check_data_folder "${MAIL_CONTAINER_NAME}" "${BASE_DIR}/MailServer/data:/var/vmail"
-    [ "${INSTALL_CONTROLPANEL}" != "true" ] || check_data_folder "${CONTROLPANEL_CONTAINER_NAME}" "${BASE_DIR}/ControlPanel/data:/var/www/${PRODUCT}/Data"
+# Runs one step of a component with its function <step>_<name>, the mode "pull" only downloads the image: run_step <pull|check|install> <true|pull|false> <name>
+run_step() {
+    [ "$2" = "true" ] || [ "$2" = "$1" ] || return 0
+    "$1_$3"
 }
 
-# Pulls the image of a component with pull_<name>, and with the mode "true" also starts its container with install_<name>: set_up <true|pull|false> <name>
-set_up() {
-    [ "$1" != "false" ] || return 0
-    "pull_$2"
-    [ "$1" != "true" ] || "install_$2"
-}
-
-# The order matters: a container gets the addresses of those that are started before it
 set_up_components() {
+    local STEP MYSQL_MODE="false"
     if [ -n "${MYSQL_HOST}" ]; then
         check_host_port "${MYSQL_HOST}" "${MYSQL_PORT}"
     elif [ "${INSTALL_MAIL_SERVER}" = "true" ] || [ "${INSTALL_COMMUNITY_SERVER}" = "true" ]; then
-        set_up true mysql_server
+        MYSQL_MODE="true"
     elif [ "${INSTALL_MAIL_SERVER}" = "pull" ] || [ "${INSTALL_COMMUNITY_SERVER}" = "pull" ]; then
-        set_up pull mysql_server
+        MYSQL_MODE="pull"
     fi
-
     if [ -n "${ELASTICSEARCH_HOST}" ]; then
         check_host_port "${ELASTICSEARCH_HOST}" "${ELASTICSEARCH_PORT}"
-    else
-        set_up "${INSTALL_ELASTICSEARCH}" elasticsearch
+        INSTALL_ELASTICSEARCH="false"
     fi
 
-    set_up "${INSTALL_DOCUMENT_SERVER}" document_server
-    set_up "${INSTALL_MAIL_SERVER}" mail_server
-    set_up "${INSTALL_CONTROLPANEL}" control_panel
-    set_up "${INSTALL_COMMUNITY_SERVER}" community_server
+    # The downloads and the checks come first, so a failed one leaves the installed containers as they were
+    for STEP in pull check install; do
+        # The order matters: a container gets the addresses of those that are started before it
+        run_step "${STEP}" "${MYSQL_MODE}" mysql_server
+        run_step "${STEP}" "${INSTALL_ELASTICSEARCH}" elasticsearch
+        run_step "${STEP}" "${INSTALL_DOCUMENT_SERVER}" document_server
+        run_step "${STEP}" "${INSTALL_MAIL_SERVER}" mail_server
+        run_step "${STEP}" "${INSTALL_CONTROLPANEL}" control_panel
+        run_step "${STEP}" "${INSTALL_COMMUNITY_SERVER}" community_server
+    done
 }
 
 start_installation() {
@@ -116,7 +109,6 @@ start_installation() {
     read_settings
     # An update does not add Mail Server to a portal without it
     [ "${UPDATE}" != "true" ] || [ -n "$(get_container_id "${MAIL_CONTAINER_NAME}")" ] || INSTALL_MAIL_SERVER="false"
-    check_data_folders
     set_up_components
 
     print_jwt_message

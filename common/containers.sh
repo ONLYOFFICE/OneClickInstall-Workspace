@@ -83,7 +83,8 @@ needs_replacement() {
 
 # Prints the mounts of a container as <host folder or volume>:<container folder>, without options such as :rw and without a slash at the end: get_container_binds <container>
 get_container_binds() {
-    docker inspect --type=container --format='{{range .HostConfig.Binds}}{{println .}}{{end}}' "$1" | cut -d : -f 1,2 | sed -E 's#/+(:|$)#\1#g'
+    # docker inspect ends its output with an empty line
+    docker inspect --type=container --format='{{range .HostConfig.Binds}}{{println .}}{{end}}' "$1" | cut -d : -f 1,2 | sed -E '/^$/d; s#/+(:|$)#\1#g'
 }
 
 # Exits when an installed container does not keep its data in the folder that a new one gets: check_data_folder <container> <host folder:container folder>

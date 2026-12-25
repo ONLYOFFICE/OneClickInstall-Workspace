@@ -6,17 +6,21 @@ pull_control_panel() {
     pull_component CONTROLPANEL controlpanel "${CONTROLPANEL_VERSION}"
 }
 
+check_control_panel() {
+    [ -n "$(get_container_id "${CONTROLPANEL_CONTAINER_NAME}")" ] || RESTART_COMMUNITY_SERVER="true"
+    ! component_is_outdated CONTROLPANEL || check_data_folder "${CONTROLPANEL_CONTAINER_NAME}" "${BASE_DIR}/ControlPanel/data:/var/www/${PRODUCT}/Data"
+}
+
 install_control_panel() {
     local CONTROL_PANEL_ID
     CONTROL_PANEL_ID=$(get_container_id "${CONTROLPANEL_CONTAINER_NAME}")
-    if [ -z "${CONTROL_PANEL_ID}" ]; then
-        RESTART_COMMUNITY_SERVER="true"
-    elif [ "${UPDATE}" = "true" ] && needs_replacement "${CONTROLPANEL_CONTAINER_NAME}" "${CONTROLPANEL_IMAGE_NAME}" "${CONTROLPANEL_VERSION}"; then
+    if [ -n "${CONTROL_PANEL_ID}" ]; then
+        if ! component_is_outdated CONTROLPANEL; then
+            start_installed_container "ONLYOFFICE CONTROL PANEL" "${CONTROL_PANEL_ID}"
+            return
+        fi
         warn_about_lost_data "${CONTROLPANEL_CONTAINER_NAME}" /var/lib/mysql
         remove_container "${CONTROLPANEL_CONTAINER_NAME}"
-    else
-        start_installed_container "ONLYOFFICE CONTROL PANEL" "${CONTROL_PANEL_ID}"
-        return
     fi
     run_control_panel
 }

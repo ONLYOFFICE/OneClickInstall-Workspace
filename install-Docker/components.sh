@@ -39,6 +39,12 @@ pull_component() {
     fi
 }
 
+# Succeeds when an update brings another image of a component: component_is_outdated <prefix>
+component_is_outdated() {
+    local CONTAINER_VARIABLE="$1_CONTAINER_NAME" IMAGE_VARIABLE="$1_IMAGE_NAME" VERSION_VARIABLE="$1_VERSION"
+    [ "${UPDATE}" = "true" ] && needs_replacement "${!CONTAINER_VARIABLE}" "${!IMAGE_VARIABLE}" "${!VERSION_VARIABLE}"
+}
+
 # The installation goes on after a failed start, so the other components are still connected to each other, and fails at the end
 report_failed_start() {
     echo "Failed to start $1" >&2

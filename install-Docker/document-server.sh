@@ -55,6 +55,11 @@ set_document_version_limit() {
     ! version_at_least "${COMMUNITY_VERSION_NEEDS_DOCSERVICE_PORT}" "${BASH_REMATCH[2]}" || DOCUMENT_VERSION_LIMIT="${DOCUMENT_VERSION_BELOW}"
 }
 
+check_document_server() {
+    [ -n "$(get_container_id "${DOCUMENT_CONTAINER_NAME}")" ] || RESTART_COMMUNITY_SERVER="true"
+    ! component_is_outdated DOCUMENT || check_data_folder "${DOCUMENT_CONTAINER_NAME}" "${BASE_DIR}/DocumentServer/data:/var/www/${PRODUCT}/Data"
+}
+
 install_document_server() {
     local DOCUMENT_SERVER_ID
     DOCUMENT_SERVER_ID=$(get_container_id "${DOCUMENT_CONTAINER_NAME}")
@@ -62,13 +67,12 @@ install_document_server() {
     if [ "${UPDATE}" = "true" ] && [[ "$(get_container_image "${DOCUMENT_CONTAINER_NAME}")" =~ (^|/)onlyoffice/documentserver(:[^/]*)?$ ]]; then
         ACTIVATE_COMMUNITY_SERVER_TRIAL="true"
     fi
-    if [ -z "${DOCUMENT_SERVER_ID}" ]; then
-        RESTART_COMMUNITY_SERVER="true"
-    elif [ "${UPDATE}" = "true" ] && needs_replacement "${DOCUMENT_CONTAINER_NAME}" "${DOCUMENT_IMAGE_NAME}" "${DOCUMENT_VERSION}"; then
+    if [ -n "${DOCUMENT_SERVER_ID}" ]; then
+        if ! component_is_outdated DOCUMENT; then
+            start_installed_container "ONLYOFFICE DOCUMENT SERVER" "${DOCUMENT_SERVER_ID}"
+            return
+        fi
         remove_document_server
-    else
-        start_installed_container "ONLYOFFICE DOCUMENT SERVER" "${DOCUMENT_SERVER_ID}"
-        return
     fi
     run_document_server
 }

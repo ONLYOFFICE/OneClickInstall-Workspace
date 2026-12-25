@@ -6,12 +6,18 @@ pull_elasticsearch() {
     pull_component ELASTICSEARCH elasticsearch "" "${ELASTICSEARCH_VERSION}"
 }
 
+check_elasticsearch() {
+    [ -n "$(get_container_id "${ELASTICSEARCH_CONTAINER_NAME}")" ] || RESTART_COMMUNITY_SERVER="true"
+}
+
 install_elasticsearch() {
     local ELASTICSEARCH_ID PUBLISH_PORTS="${USE_AS_EXTERNAL_SERVER}"
     ELASTICSEARCH_ID=$(get_container_id "${ELASTICSEARCH_CONTAINER_NAME}")
-    if [ -z "${ELASTICSEARCH_ID}" ]; then
-        RESTART_COMMUNITY_SERVER="true"
-    elif [ "${UPDATE}" = "true" ] && elasticsearch_is_outdated; then
+    if [ -n "${ELASTICSEARCH_ID}" ]; then
+        if ! elasticsearch_is_outdated; then
+            start_installed_container ELASTICSEARCH "${ELASTICSEARCH_ID}"
+            return
+        fi
         # The ports of a container installed with --useasexternalserver true stay unless this run passes the option
         if [ -z "${USE_AS_EXTERNAL_SERVER}" ] && [[ "$(docker inspect --format='{{json .HostConfig.PortBindings}}' "${ELASTICSEARCH_ID}")" == *'"9200/tcp"'* ]]; then
             PUBLISH_PORTS="true"
@@ -19,15 +25,13 @@ install_elasticsearch() {
         # Community Server builds the index again, so an unmounted one is not a loss
         warn_about_lost_data "${ELASTICSEARCH_CONTAINER_NAME}" /usr/share/elasticsearch/data
         remove_container "${ELASTICSEARCH_CONTAINER_NAME}"
-    else
-        start_installed_container ELASTICSEARCH "${ELASTICSEARCH_ID}"
-        return
     fi
     run_elasticsearch "${PUBLISH_PORTS}"
 }
 
 # Containers created without this option crash on hosts with cgroup v2, so an update replaces them even with the same version
 elasticsearch_is_outdated() {
+    [ "${UPDATE}" = "true" ] || return 1
     [ "$(get_container_env "${ELASTICSEARCH_CONTAINER_NAME}" JDK_JAVA_OPTIONS)" != "-XX:-UseContainerSupport" ] ||
         needs_replacement "${ELASTICSEARCH_CONTAINER_NAME}" "${ELASTICSEARCH_IMAGE_NAME}" "${ELASTICSEARCH_VERSION}"
 }

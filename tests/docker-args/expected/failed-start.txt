@@ -3,6 +3,10 @@ docker network create \
     --driver bridge \
     onlyoffice
 docker pull mysql:8.4.0
+docker pull onlyoffice/elasticsearch:7.16.3
+docker pull onlyoffice/documentserver-ee:10.0.5
+docker pull onlyoffice/controlpanel:3.6.2.554
+docker pull onlyoffice/communityserver:12.9.2.2000
 docker run \
     --net onlyoffice \
     -i \
@@ -17,7 +21,6 @@ docker run \
     -e MYSQL_ROOT_PASSWORD=my-secret-pw \
     -e MYSQL_DATABASE=onlyoffice \
     mysql:8.4.0
-docker pull onlyoffice/elasticsearch:7.16.3
 docker run \
     --net onlyoffice \
     -i \
@@ -36,7 +39,6 @@ docker run \
     --ulimit memlock=-1:-1 \
     -v /app/onlyoffice/elasticsearch/data:/usr/share/elasticsearch/data \
     onlyoffice/elasticsearch:7.16.3
-docker pull onlyoffice/documentserver-ee:10.0.5
 docker run \
     --net onlyoffice \
     -i \
@@ -53,7 +55,6 @@ docker run \
     -v /app/onlyoffice/DocumentServer/fonts:/usr/share/fonts/truetype/custom \
     -v /app/onlyoffice/DocumentServer/forgotten:/var/lib/onlyoffice/documentserver/App_Data/cache/files/forgotten \
     onlyoffice/documentserver-ee:10.0.5
-docker pull onlyoffice/controlpanel:3.6.2.554
 docker run \
     --net onlyoffice \
     -i \
@@ -67,7 +68,6 @@ docker run \
     -v /app/onlyoffice/ControlPanel/data:/var/www/onlyoffice/Data \
     -v /app/onlyoffice/ControlPanel/logs:/var/log/onlyoffice \
     onlyoffice/controlpanel:3.6.2.554
-docker pull onlyoffice/communityserver:12.9.2.2000
 docker run \
     --net onlyoffice \
     -i \

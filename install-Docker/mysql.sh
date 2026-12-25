@@ -17,6 +17,11 @@ pull_mysql_server() {
     pull_component MYSQL mysql "" "${MYSQL_VERSION}"
 }
 
+# Community Server of old versions had the database in its own container, an update moves it out
+check_mysql_server() {
+    [ "${UPDATE}" != "true" ] || [ -n "$(get_container_id "${MYSQL_CONTAINER_NAME}")" ] || MOVE_COMMUNITY_SERVER_DATABASE="true"
+}
+
 install_mysql_server() {
     local MYSQL_SERVER_ID
     MYSQL_SERVER_ID=$(get_container_id "${MYSQL_CONTAINER_NAME}")
@@ -27,14 +32,12 @@ install_mysql_server() {
     write_mysql_config
     write_mysql_users
     [ -f "${BASE_DIR}/mysql/logs/error.log" ] || chown 999:999 "${BASE_DIR}/mysql/logs"
-    if [ "${UPDATE}" = "true" ]; then
-        # Community Server of old versions had the database in its own container
+    if [ "${MOVE_COMMUNITY_SERVER_DATABASE}" = "true" ]; then
         echo "copying ${MYSQL_DATABASE} database mysql files"
         cp -rf "${BASE_DIR}/CommunityServer/mysql/." "${BASE_DIR}/mysql/data"
-        MOVE_COMMUNITY_SERVER_DATABASE="true"
     fi
     run_mysql_server
-    [ "${UPDATE}" != "true" ] || change_mysql_credentials
+    [ "${MOVE_COMMUNITY_SERVER_DATABASE}" != "true" ] || change_mysql_credentials
 }
 
 # Restarts the installed container, so it reads its corrected config: restart_mysql_server <container ID>

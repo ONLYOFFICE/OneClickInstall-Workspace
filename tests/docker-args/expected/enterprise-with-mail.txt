@@ -3,6 +3,11 @@ docker network create \
     --driver bridge \
     onlyoffice
 docker pull mysql:8.4.0
+docker pull onlyoffice/elasticsearch:7.16.3
+docker pull onlyoffice/documentserver-ee:10.0.0
+docker pull onlyoffice/mailserver:1.6.75
+docker pull onlyoffice/controlpanel:3.5.5.549
+docker pull onlyoffice/communityserver:12.8.0.1971
 docker run \
     --net onlyoffice \
     -i \
@@ -17,7 +22,6 @@ docker run \
     -e MYSQL_ROOT_PASSWORD=my-secret-pw \
     -e MYSQL_DATABASE=onlyoffice \
     mysql:8.4.0
-docker pull onlyoffice/elasticsearch:7.16.3
 docker run \
     --net onlyoffice \
     -i \
@@ -36,7 +40,6 @@ docker run \
     --ulimit memlock=-1:-1 \
     -v /app/onlyoffice/elasticsearch/data:/usr/share/elasticsearch/data \
     onlyoffice/elasticsearch:7.16.3
-docker pull onlyoffice/documentserver-ee:10.0.0
 docker run \
     --net onlyoffice \
     -i \
@@ -53,7 +56,6 @@ docker run \
     -v /app/onlyoffice/DocumentServer/fonts:/usr/share/fonts/truetype/custom \
     -v /app/onlyoffice/DocumentServer/forgotten:/var/lib/onlyoffice/documentserver/App_Data/cache/files/forgotten \
     onlyoffice/documentserver-ee:10.0.0
-docker pull onlyoffice/mailserver:1.6.75
 docker run \
     --net onlyoffice \
     -i \
@@ -80,7 +82,6 @@ docker run \
     -v /app/onlyoffice/MailServer/logs:/var/log \
     -h example.com \
     onlyoffice/mailserver:1.6.75
-docker pull onlyoffice/controlpanel:3.5.5.549
 docker run \
     --net onlyoffice \
     -i \
@@ -94,7 +95,6 @@ docker run \
     -v /app/onlyoffice/ControlPanel/data:/var/www/onlyoffice/Data \
     -v /app/onlyoffice/ControlPanel/logs:/var/log/onlyoffice \
     onlyoffice/controlpanel:3.5.5.549
-docker pull onlyoffice/communityserver:12.8.0.1971
 docker run \
     --net onlyoffice \
     -i \
@@ -152,9 +152,12 @@ docker exec id-onlyoffice-community-server chmod \
 exit code: 0
 
 $ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true
+docker pull onlyoffice/documentserver-ee:10.0.5
+docker pull onlyoffice/mailserver:1.6.76
+docker pull onlyoffice/controlpanel:3.6.2.554
+docker pull onlyoffice/communityserver:12.9.2.2000
 docker restart id-onlyoffice-mysql-server
 docker start id-onlyoffice-elasticsearch
-docker pull onlyoffice/documentserver-ee:10.0.5
 docker exec onlyoffice-document-server bash /usr/bin/documentserver-prepare4shutdown.sh
 docker stop onlyoffice-document-server
 docker rm \
@@ -175,15 +178,6 @@ docker run \
     -v /app/onlyoffice/DocumentServer/fonts:/usr/share/fonts/truetype/custom \
     -v /app/onlyoffice/DocumentServer/forgotten:/var/lib/onlyoffice/documentserver/App_Data/cache/files/forgotten \
     onlyoffice/documentserver-ee:10.0.5
-docker pull onlyoffice/mailserver:1.6.76
-docker exec \
-    -i onlyoffice-mysql-server \
-    mysql \
-    -s \
-    -N \
-    -u root \
-    -pmy-secret-pw \
-    -e show databases;
 docker exec onlyoffice-mail-server service mysqld stop
 docker stop onlyoffice-mail-server
 docker rm \
@@ -214,7 +208,6 @@ docker run \
     -v /app/onlyoffice/MailServer/logs:/var/log \
     -h example.com \
     onlyoffice/mailserver:1.6.76
-docker pull onlyoffice/controlpanel:3.6.2.554
 docker stop onlyoffice-control-panel
 docker rm \
     -f onlyoffice-control-panel
@@ -231,7 +224,6 @@ docker run \
     -v /app/onlyoffice/ControlPanel/data:/var/www/onlyoffice/Data \
     -v /app/onlyoffice/ControlPanel/logs:/var/log/onlyoffice \
     onlyoffice/controlpanel:3.6.2.554
-docker pull onlyoffice/communityserver:12.9.2.2000
 docker exec \
     -d onlyoffice-community-server \
     bash \
@@ -301,14 +293,6 @@ $ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 
 docker restart id-onlyoffice-mysql-server
 docker start id-onlyoffice-elasticsearch
 docker start id-onlyoffice-document-server
-docker exec \
-    -i onlyoffice-mysql-server \
-    mysql \
-    -s \
-    -N \
-    -u root \
-    -pmy-secret-pw \
-    -e show databases;
 docker start id-onlyoffice-mail-server
 docker start id-onlyoffice-control-panel
 docker exec \

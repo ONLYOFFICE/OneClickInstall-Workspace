@@ -6,12 +6,42 @@ OLD_VERSIONS=(-cv 12.8.0.1971 -dv 10.0.0 -cpv 3.5.5.549 -mv 1.6.75)
 NEW_VERSIONS=(-cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76)
 HOST_OPTIONS=(-skiphc true -skipdc true -ms false -noni true)
 
+# Stops all the containers of the scenario
+stop_containers() {
+    local CONTAINER
+    [ "$SKIP_SCENARIO" = "false" ] || return 0
+    for CONTAINER in "$STATE"/containers/*; do FAKE_DOCKER_STATE="$STATE" "$FAKE_BIN/docker" stop "${CONTAINER##*/}" > /dev/null; done
+}
+
 scenario enterprise-with-mail
 run_installer "${HOST_OPTIONS[@]}" "${OLD_VERSIONS[@]}" -md example.com
 FAKE_DATE="2026-02-02T00:00:00"
 # The update keeps the secrets, the passwords and the date of the first installation
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true
+
+# The update of a portal with stopped containers keeps the port of Community Server and the Mail Server that is not outdated
+scenario stopped-portal
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -cv 12.8.0.1971 -md example.com -cp 8080
+stop_containers
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true
+
+# Community Server that could not start on a taken port gets another one
+scenario stopped-portal-new-port
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -cv 12.8.0.1971 -ims false -icp false
+stop_containers
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -icp false -cp 8080
+
+# Mail Server of old versions has the database in its own container, so an update replaces it even with the same version
+scenario old-mail-server
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -md example.com
+[ "$SKIP_SCENARIO" = "true" ] || sed -i '/^MYSQL_SERVER=/d' "$STATE/containers/onlyoffice-mail-server/env"
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true
+
+# Community Server is created again to know the added component
+scenario added-component
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ims false -icp false
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ims false
 
 scenario workspace-without-mail
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -it workspace -ims false -cp 8080

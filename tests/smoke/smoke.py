@@ -3,8 +3,8 @@
 
 One script for every platform: DEB/RPM packages (WS_SERVICES=systemd), the Docker
 installation (docker) and the Windows installers (windows). The checks go through
-the public HTTP API of the portal; only the service check runs commands on the
-Workspace host, through WS_EXEC.
+the public HTTP API of the portal; only the service check and the editor check (it
+waits for the fonts of Docs) run commands on the Workspace host, through WS_EXEC.
 
 Order of checks:
   1. portal: answers, the first-run wizard, login, versions, services of the host
@@ -107,6 +107,7 @@ COMPONENTS = set(EDITIONS.get(EDITION, set())) | ({"mailserver"} if MAIL_SERVER 
 
 CONVERT_TIMEOUT = 180   # seconds for a conversion through Docs
 SAVE_TIMEOUT = 180      # seconds for an edited document to come back as a new version
+FONTS_TIMEOUT = 600     # seconds for Docs to generate its fonts after a start
 SETTLE_TIMEOUT = 300    # seconds for services to become active and stop restarting
 
 # Unique per run and compared case-insensitively (the editor capitalizes the first letter)
@@ -742,6 +743,20 @@ def open_editor(driver, file_id, attempts=3, timeout=90):
     raise AssertionError(f"the editor did not load in {attempts} attempts of {timeout}s")
 
 
+def fonts_generating():
+    # The processes of a container are visible on the host; [s] keeps the pattern from matching the grep itself
+    return on_host("grep -qs 'generate-allfont[s]' /proc/[0-9]*/cmdline").returncode == 0
+
+
+def wait_for_docs_fonts():
+    """Docs before 10.1 restarts docservice after the font generation of its start, which loses the open edits (Bug 86199)."""
+    if SERVICES not in ("docker", "systemd"):
+        return
+    started = time.monotonic()
+    wait_until(lambda: not fonts_generating(), FONTS_TIMEOUT, 2, "the font generation of Docs")
+    print(f"    waited {time.monotonic() - started:.0f}s for the fonts of Docs")
+
+
 @check("docs")
 def editor_docx_edit_and_save():
     """Types into a docx in the Docs editor opened from the portal; closing it must save a new version."""
@@ -749,6 +764,7 @@ def editor_docx_edit_and_save():
     from selenium.webdriver.common.action_chains import ActionChains
     from selenium.webdriver.common.by import By
 
+    wait_for_docs_fonts()
     file = upload(f"{MARKER}-edit.docx", make_docx("original text"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     try:
         driver = make_driver()

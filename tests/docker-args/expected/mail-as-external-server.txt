@@ -3,6 +3,7 @@ docker network create \
     --driver bridge \
     onlyoffice
 docker pull mysql:8.4.0
+docker pull onlyoffice/mailserver:1.6.76
 docker run \
     --net onlyoffice \
     -i \
@@ -18,7 +19,6 @@ docker run \
     -e MYSQL_ROOT_PASSWORD=my-secret-pw \
     -e MYSQL_DATABASE=onlyoffice \
     mysql:8.4.0
-docker pull onlyoffice/mailserver:1.6.76
 docker run \
     --net onlyoffice \
     -i \
