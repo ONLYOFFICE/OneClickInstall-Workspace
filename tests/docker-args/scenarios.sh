@@ -117,3 +117,22 @@ run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ics pull -ids pull -ims
 scenario failed-start
 FAKE_DOCKER_FAIL_RUN="onlyoffice-elasticsearch"
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ims false
+
+# Docker before 23.0 cannot unpack the Docs images since 10.1: without the permission to update Docker the installer stops before it touches a container
+scenario old-docker
+FAKE_DOCKER_ENGINE="20.10.24+dfsg1"
+run_installer "${HOST_OPTIONS[@]}" "${OLD_VERSIONS[@]}" -ims false
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ims false -u true -dv 10.1.0.1
+# Without --update the installed container stays, so its image and Docker do too
+run_installer "${HOST_OPTIONS[@]}" "${OLD_VERSIONS[@]}" -ims false -dv 10.1.0.1 -ud true
+# The compression of latest is not known, so the installer tries to pull it
+FAKE_DOCKER_ZSTD_IMAGE="onlyoffice/documentserver-ee:latest"
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ims false -u true -dv latest
+
+# The update of Docker saves the open documents and stops the databases first, then it starts the containers again
+scenario update-docker
+FAKE_DOCKER_ENGINE="20.10.24+dfsg1"
+run_installer "${HOST_OPTIONS[@]}" "${OLD_VERSIONS[@]}" -md example.com
+# The update removes a container that was started with --rm, so the installer names it
+mkdir -p "$STATE/containers/temporary" && touch "$STATE/containers/temporary/auto-remove"
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -dv 10.1.0.1 -ud true

@@ -42,6 +42,11 @@ community_server_is_outdated() {
     fi
 }
 
+stop_community_server_services() {
+    docker exec "${COMMUNITY_CONTAINER_NAME}" service god stop || echo "${COMMUNITY_CONTAINER_NAME} god service could not be stopped correctly."
+    docker exec "${COMMUNITY_CONTAINER_NAME}" service mysql stop || echo "${COMMUNITY_CONTAINER_NAME} mysql service could not be stopped correctly."
+}
+
 # Removes the installed container, the new one takes over its ports
 remove_community_server() {
     local INSTALLED_PORT
@@ -52,8 +57,7 @@ remove_community_server() {
     COMMUNITY_PORT="${INSTALLED_PORT:-${COMMUNITY_PORT}}"
     COMMUNITY_HTTPS_PORT=$(get_published_port "${COMMUNITY_CONTAINER_NAME}" 443)
     COMMUNITY_XMPP_PORT=$(get_published_port "${COMMUNITY_CONTAINER_NAME}" 5222)
-    docker exec "${COMMUNITY_CONTAINER_NAME}" service god stop || echo "${COMMUNITY_CONTAINER_NAME} god service could not be stopped correctly."
-    docker exec "${COMMUNITY_CONTAINER_NAME}" service mysql stop || echo "${COMMUNITY_CONTAINER_NAME} mysql service could not be stopped correctly."
+    stop_community_server_services
     remove_container "${COMMUNITY_CONTAINER_NAME}"
 }
 

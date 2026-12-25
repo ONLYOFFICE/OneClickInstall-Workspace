@@ -93,10 +93,14 @@ mail_database_exists() {
     docker exec -i "${MYSQL_CONTAINER_NAME}" mysql -s -N -u "${MYSQL_ROOT_USER}" -p"${MYSQL_ROOT_PASSWORD}" -e "show databases;" 2>/dev/null | grep -qsw "${MYSQL_MAIL_DATABASE}"
 }
 
+stop_mail_server_database() {
+    docker exec "${MAIL_CONTAINER_NAME}" service mysqld stop || echo "${MAIL_CONTAINER_NAME} mysqld service could not be stopped correctly."
+}
+
 remove_mail_server() {
     warn_about_lost_data "${MAIL_CONTAINER_NAME}" /var/lib/mysql
     [ "${MOVE_MAIL_SERVER_DATABASE}" != "true" ] || move_mail_server_database
-    docker exec "${MAIL_CONTAINER_NAME}" service mysqld stop || echo "${MAIL_CONTAINER_NAME} mysqld service could not be stopped correctly."
+    stop_mail_server_database
     remove_container "${MAIL_CONTAINER_NAME}"
 }
 

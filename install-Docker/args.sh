@@ -83,6 +83,8 @@ MAKESWAP="true"
 NON_INTERACTIVE="false"
 SKIP_HARDWARE_CHECK="false"
 SKIP_VERSION_CHECK="false"
+# Without a value the installer asks in a terminal
+UPDATE_DOCKER=""
 SKIP_DOMAIN_CHECK="false"
 HELP_TARGET="install.sh"
 
@@ -159,6 +161,7 @@ parse_arguments() {
             -noni | --noninteractive ) VARIABLE="NON_INTERACTIVE" ;;
             -skiphc | --skiphardwarecheck ) VARIABLE="SKIP_HARDWARE_CHECK" ;;
             -skipvc | --skipversioncheck ) VARIABLE="SKIP_VERSION_CHECK" ;;
+            -ud | --updatedocker ) VARIABLE="UPDATE_DOCKER" ;;
             -skipdc | --skipdomaincheck ) VARIABLE="SKIP_DOMAIN_CHECK" ;;
             -ht | --helptarget ) VARIABLE="HELP_TARGET" ;;
             # install.sh has read these two already, to load the parts
@@ -198,6 +201,7 @@ validate_arguments() {
     validate_bool --skipversioncheck "${SKIP_VERSION_CHECK}"
     validate_bool --skipdomaincheck "${SKIP_DOMAIN_CHECK}"
     validate_bool --localscripts "${LOCAL_SCRIPTS}"
+    [ -z "${UPDATE_DOCKER}" ] || validate_bool --updatedocker "${UPDATE_DOCKER}"
     [ -z "${USE_AS_EXTERNAL_SERVER}" ] || validate_bool --useasexternalserver "${USE_AS_EXTERNAL_SERVER}"
     [ -z "${JWT_ENABLED}" ] || validate_bool --jwtenabled "${JWT_ENABLED}"
 
@@ -277,8 +281,9 @@ ADVANCED OPTIONS:
 --partnerdatafile         <FILE>                 Partner data file
 --makeswap                <true|false>           Create swap file
 --skiphardwarecheck       <true|false>           Skip hardware check
---noninteractive          <true|false>           Never ask questions: fail the hardware check, skip Mail Server without --maildomain (default: false)
+--noninteractive          <true|false>           Never ask questions: fail the hardware check, skip Mail Server without --maildomain, do not update an old Docker without --updatedocker (default: false)
 --skipversioncheck        <true|false>           Skip version check during update
+--updatedocker            <true|false>           Update Docker when the Docs image needs a newer one, this restarts all containers of the host (default: ask in a terminal)
 --skipdomaincheck         <true|false>           Skip mail domain check
 --localscripts            <true|false>           Use scripts from the current directory instead of downloading them
 --gitbranch               <BRANCH>               Download scripts from the given git branch (ignored with --localscripts true)${LOGGING_HELP}

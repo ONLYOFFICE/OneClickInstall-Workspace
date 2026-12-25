@@ -128,6 +128,7 @@ sudo bash workspace-install.sh --help
 | `--mysqlmailuser`          | `<USER>`                     | `mail_admin`                   | Mail DB user            |
 | `--mysqlmailpassword`      | `<PASSWORD>`                 | `Isadmin123`                   | Mail DB password; auto-generated when the new database is open to other hosts |
 | `--skipversioncheck`       | `true` \| `false`            | `false`                        | Skip version check      |
+| `--updatedocker`           | `true` \| `false`            | *(ask in a terminal)*          | Update Docker if the Docs image needs a newer one, restarts all containers of the host |
 | `--skipdomaincheck`        | `true` \| `false`            | `false`                        | Skip domain check       |
 | `--machinekey`             | `<KEY>`                      | *(auto-generate)*              | machinekey setting      |
 | `--jwtenabled`             | `true` \| `false`            | `true`                         | Enable JWT              |
@@ -227,8 +228,11 @@ sudo --preserve-env=OCI_REGISTRY_PASSWORD bash workspace-install.sh \
 | **Disk**   | 40 GB+ free          |
 | **Swap**   | ≥ 6 GB               |
 | **Kernel** | Linux 3.10+ (x86_64) |
+| **Docker** | 23.0+ for Docs 10.1+\*\* |
 
 \* Minimum requirements for test environments. For production, 8 GB RAM or more is recommended.
+
+\*\* Only for the Docker installation. The script installs Docker when there is none. When the installed one is too old, it asks for permission to update it, or needs `--updatedocker true` without a terminal; the update restarts all containers of the host. Check your version with `docker version --format '{{.Server.Version}}'`.
 
 ## ✅ Supported Operating Systems
 

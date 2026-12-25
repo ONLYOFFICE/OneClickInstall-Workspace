@@ -7,6 +7,7 @@ pull_document_server() {
     [ "${INSTALLATION_TYPE}" != "WORKSPACE_ENTERPRISE" ] || EDITION_IMAGE+="-ee"
     DOCUMENT_IMAGE_NAME="${DOCUMENT_IMAGE_NAME:-${EDITION_IMAGE}}"
     if [ ! -f "${DOCUMENT_IMAGE_NAME}" ]; then
+        [ "${INSTALL_DOCUMENT_SERVER}" = "pull" ] || ! keeps_installed_container "${DOCUMENT_CONTAINER_NAME}" || return 0
         [ -n "${DOCUMENT_VERSION}" ] || find_document_version
         pull_image "${DOCUMENT_IMAGE_NAME}" "${DOCUMENT_VERSION}"
         return
@@ -80,7 +81,7 @@ install_document_server() {
 remove_document_server() {
     warn_about_lost_data "${DOCUMENT_CONTAINER_NAME}" "/etc/${PRODUCT}" /etc/letsencrypt "/var/lib/${PRODUCT}" /usr/share/fonts/truetype/custom \
         /var/lib/postgresql /var/lib/rabbitmq /var/lib/redis
-    docker exec "${DOCUMENT_CONTAINER_NAME}" bash /usr/bin/documentserver-prepare4shutdown.sh
+    save_open_documents
     remove_container "${DOCUMENT_CONTAINER_NAME}"
 }
 

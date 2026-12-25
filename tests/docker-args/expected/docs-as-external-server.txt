@@ -66,7 +66,9 @@ docker run \
     --ulimit memlock=-1:-1 \
     -v /app/onlyoffice/elasticsearch/data:/usr/share/elasticsearch/data \
     onlyoffice/elasticsearch:7.17.0
-docker exec onlyoffice-document-server bash /usr/bin/documentserver-prepare4shutdown.sh
+docker exec onlyoffice-document-server test \
+    -x /usr/bin/documentserver-prepare4shutdown
+docker exec onlyoffice-document-server /usr/bin/documentserver-prepare4shutdown
 docker stop onlyoffice-document-server
 docker rm \
     -f onlyoffice-document-server
