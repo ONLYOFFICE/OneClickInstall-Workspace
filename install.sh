@@ -1796,6 +1796,9 @@ install_community_server () {
 	if [ "$RUN_COMMUNITY_SERVER" == "true" ]; then
 		args=();
 		args+=(--name "$COMMUNITY_CONTAINER_NAME");
+		# systemd in the container stops on SIGRTMIN+3 only and may need 30 s; by default Docker sends SIGTERM and kills it after 10 s
+		args+=(--stop-signal=SIGRTMIN+3);
+		args+=(--stop-timeout 60);
 		args+=(-p "$COMMUNITY_PORT:80");
 		args+=(-p 443:443);
 		args+=(-p 5222:5222);

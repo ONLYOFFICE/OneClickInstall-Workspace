@@ -57,6 +57,8 @@ docker run \
     --privileged \
     --restart=always \
     --name onlyoffice-community-server \
+    --stop-signal=SIGRTMIN+3 \
+    --stop-timeout 60 \
     -p 80:80 \
     -p 443:443 \
     -p 5222:5222 \
