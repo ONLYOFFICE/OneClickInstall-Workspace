@@ -1,7 +1,7 @@
 #!/bin/bash
 # Fake Docker CLI for the tests of the installers: there is no daemon, it remembers the containers it was asked to run and answers questions about them.
 # State lives in $FAKE_DOCKER_STATE: docker.log (every call, one per line), changes.log (the calls that change something, one option per line, and the unexpected ones),
-# "running" (the daemon is up), containers/<name>/{image,env,binds,ports,hostname}, images (repo:tag lines) and "network".
+# "running" (the daemon is up), containers/<name>/{image,env,binds,ports,hostname,stopped}, images (repo:tag lines) and "network".
 # FAKE_DOCKER_FAIL_RUN=<name> lets the start of this container fail. Keep this file compatible with bash 3.2, macOS runs it too.
 
 STATE="${FAKE_DOCKER_STATE:?FAKE_DOCKER_STATE is not set}"
@@ -42,10 +42,10 @@ log_change () {
 # The volumes that the real images declare
 image_volumes () {
     case "$1" in
-        *documentserver*) echo "/etc/letsencrypt;/usr/share/fonts/truetype/custom;/var/lib/onlyoffice;/var/log/onlyoffice;/var/www/onlyoffice/Data;" ;;
-        *communityserver*) echo "/etc/letsencrypt;/sys/fs/cgroup;/var/lib/mysql;/var/log/onlyoffice;/var/www/onlyoffice/Data;" ;;
-        *controlpanel*) echo "/var/log/onlyoffice;" ;;
-        *mailserver*) echo "/etc/pki/tls/mailserver;/var/lib/mysql;/var/log;/var/vmail;" ;;
+        *documentserver*) printf '%s\n' /etc/letsencrypt /usr/share/fonts/truetype/custom /var/lib/onlyoffice /var/log/onlyoffice /var/www/onlyoffice/Data ;;
+        *communityserver*) printf '%s\n' /etc/letsencrypt /sys/fs/cgroup /var/lib/mysql /var/log/onlyoffice /var/www/onlyoffice/Data ;;
+        *controlpanel*) echo "/var/log/onlyoffice" ;;
+        *mailserver*) printf '%s\n' /etc/pki/tls/mailserver /var/lib/mysql /var/log /var/vmail ;;
     esac
 }
 
@@ -84,10 +84,11 @@ inspect_container () {
     find_container "$1"
     case "$2" in
         *.Config.Image*) cat "$CONTAINER/image" ;;
-        *.HostConfig.Binds*) tr '\n' ';' < "$CONTAINER/binds"; echo ;;
-        *.Config.Volumes*) image_volumes "$(cat "$CONTAINER/image")" ;;
-        *"json .Config.Env"*) sed 's/.*/"&"/' "$CONTAINER/env" | paste -sd , - ;;
-        *.Config.Env*) cat "$CONTAINER/env" ;;
+        *.Config.Hostname*) cat "$CONTAINER/hostname" ;;
+        # A list printed with println ends with an empty line, as docker adds its own newline
+        *.HostConfig.Binds*) cat "$CONTAINER/binds"; echo ;;
+        *.Config.Volumes*) image_volumes "$(cat "$CONTAINER/image")"; echo ;;
+        *.Config.Env*) cat "$CONTAINER/env"; echo ;;
         *.HostConfig.PortBindings*) sed -E 's/^(.*):([^:]*)$/"\2\/tcp":[{"HostPort":"\1"}]/' "$CONTAINER/ports" | paste -sd , - ;;
         *.Image*) echo "sha256:$(cat "$CONTAINER/image")" ;;
         *.Id*) echo "id-${CONTAINER##*/}" ;;
@@ -96,18 +97,28 @@ inspect_container () {
 }
 
 exec_in_container () {
-    while [[ "$1" == -* ]]; do shift; done
+    local DETACHED="false"
+    while [[ "$1" == -* ]]; do
+        [[ ! "$1" =~ ^(--detach|-[a-z]*d[a-z]*)(=true)?$ ]] || DETACHED="true"
+        shift
+    done
     find_container "$1"
+    [ ! -f "$CONTAINER/stopped" ] || { echo "Error response from daemon: container $1 is not running" >&2; exit 1; }
+    # The output of a detached command is lost
+    [ "$DETACHED" = "false" ] || return 0
     shift
     case "$*" in
-        "hostname -f") cat "$CONTAINER/hostname" ;;
         "id -u ds") echo "109" ;;
-        *"show databases;"*) printf 'mysql\nonlyoffice\nonlyoffice_mailserver\n' ;;
+        *"show databases;"*)
+            printf 'mysql\nonlyoffice\n'
+            # Mail Server creates its database there when it knows the address of MySQL
+            ! grep -qs '^MYSQL_SERVER=' "$STATE/containers/onlyoffice-mail-server/env" || echo "onlyoffice_mailserver"
+            ;;
     esac
 }
 
 case "$1" in
-    run | exec | cp | start | restart | stop | rm | pull | load | login) log_change "$@" ;;
+    run | exec | start | restart | stop | rm | pull | load | login) log_change "$@" ;;
     network | volume)
         case "$2" in
             create | rm) log_change "$@" ;;
@@ -130,11 +141,8 @@ case "$1" in
         cat > /dev/null
         ;;
     ps)
-        # docker ps -aqf name=<a part of the name>
-        NAME_PART="${!#}"
-        for CONTAINER in "$STATE"/containers/*"${NAME_PART#name=}"*; do
-            [ ! -d "$CONTAINER" ] || echo "id-${CONTAINER##*/}"
-        done
+        # docker ps -a --format '{{.Names}}'
+        [ ! -d "$STATE/containers" ] || ls "$STATE/containers"
         ;;
     inspect)
         if [ "$2" = "--type=image" ]; then
@@ -147,11 +155,10 @@ case "$1" in
     port)
         # docker port <container> <port>
         find_container "$2"
-        sed -n "s/^\(.*\):$3\$/0.0.0.0:\1/p" "$CONTAINER/ports"
+        [ -f "$CONTAINER/stopped" ] || sed -n "s/^\(.*\):$3\$/0.0.0.0:\1/p" "$CONTAINER/ports"
         ;;
     network)
         case "$2" in
-            ls) [ ! -f "$STATE/network" ] || printf 'NETWORK ID   NAME\nabc123       onlyoffice\n' ;;
             inspect) [ -f "$STATE/network" ] || exit 1 ;;
             create) touch "$STATE/network"; echo "abc123" ;;
             rm) rm -f "$STATE/network" ;;
@@ -183,13 +190,10 @@ case "$1" in
         shift
         exec_in_container "$@"
         ;;
-    cp)
-        # docker cp <container>:<path> <directory>
-        find_container "${2%%:*}"
-        mkdir -p "$3"
-        ;;
     start | restart | stop)
         find_container "$2"
+        rm -f "$CONTAINER/stopped"
+        [ "$1" != "stop" ] || touch "$CONTAINER/stopped"
         echo "$2"
         ;;
     rm)
