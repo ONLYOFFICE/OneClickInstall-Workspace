@@ -118,15 +118,23 @@ docker exec id-onlyoffice-community-server chmod \
 exit code: 0
 
 $ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -ims false -u true -dv 10.1.0.1
-Error: Docs images since 10.1 need Docker 23.0 or later, this host has Docker 20.10.24+dfsg1. Newer versions do not start with the storage drivers aufs, devicemapper and overlay: if docker info shows one of them, write down the settings of the installed containers (docker inspect) and move to overlay2 first. The move hides the containers, so the next run then needs these settings as options and no --update. Update Docker and run this script again: https://docs.docker.com/engine/install/ or, on Debian, Ubuntu, CentOS and Fedora, curl -fsSL https://get.docker.com | sh
+Error: Docs images since 10.1 need Docker 23.0 or later, this host has Docker 20.10.24+dfsg1. Run this script again with --updatedocker true to update Docker, this restarts all containers of this host, or update it yourself: https://docs.docker.com/engine/install/
 exit code: 1
+
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.8.0.1971 -dv 10.0.0 -cpv 3.5.5.549 -mv 1.6.75 -ims false -dv 10.1.0.1 -ud true
+docker restart id-onlyoffice-mysql-server
+docker start id-onlyoffice-elasticsearch
+docker start id-onlyoffice-document-server
+docker start id-onlyoffice-control-panel
+docker exec \
+    -d onlyoffice-community-server \
+    bash \
+    -c cp -rf /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /var/www/onlyoffice/Data/
+docker start id-onlyoffice-community-server
+exit code: 0
 
 $ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -ims false -u true -dv latest
 docker pull onlyoffice/documentserver-ee:latest
-docker pull onlyoffice/documentserver-ee:latest
-docker pull onlyoffice/documentserver-ee:latest
-Warning: attempt 1 to pull onlyoffice/documentserver-ee:latest failed, trying again
-Warning: attempt 2 to pull onlyoffice/documentserver-ee:latest failed, trying again
-Error: Failed to pull Docker image onlyoffice/documentserver-ee:latest. If the message above is about an invalid tar header, this is the reason: Docs images since 10.1 need Docker 23.0 or later, this host has Docker 20.10.24+dfsg1. Newer versions do not start with the storage drivers aufs, devicemapper and overlay: if docker info shows one of them, write down the settings of the installed containers (docker inspect) and move to overlay2 first. The move hides the containers, so the next run then needs these settings as options and no --update. Update Docker and run this script again: https://docs.docker.com/engine/install/ or, on Debian, Ubuntu, CentOS and Fedora, curl -fsSL https://get.docker.com | sh
+Error: Docs images since 10.1 need Docker 23.0 or later, this host has Docker 20.10.24+dfsg1. Run this script again with --updatedocker true to update Docker, this restarts all containers of this host, or update it yourself: https://docs.docker.com/engine/install/
 exit code: 1
 

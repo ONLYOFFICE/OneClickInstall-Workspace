@@ -124,7 +124,7 @@ Supported OS: RHEL 9, CentOS 9 Stream/10, Debian 12/13, Ubuntu 22.04/24.04/26.04
 - The Docker installer manages the full lifecycle: network creation, volume management, container orchestration; the order of the components matters, a container gets the addresses of those started before it
 - Custom overlay network `onlyoffice` for inter-service communication
 - Hardware checks: 4 CPU cores, 8GB RAM, 40GB disk, 6GB swap minimum
-- Docs images since 10.1 have zstd layers, which Docker before 23.0 cannot unpack: `pull_image` stops before the pull of a numeric Docker Hub version and names the possible reason after a failed pull of any other image (`old_docker_hint`), so an update leaves the old container running
+- Docs images since 10.1 have zstd layers, which Docker before 23.0 cannot unpack: `pull_image` calls `update_docker` before the pull of a numeric Docker Hub version, for any other image when the pull fails with `invalid tar header`. It updates Docker with `--updatedocker true` or a yes in the terminal (`stop_for_docker_update` of each installer stops its containers with data first), otherwise the installer stops and the old container goes on running
 - Three editions: Workspace, Workspace Enterprise, Groups
 - JWT auto-generation if secret not provided
 - Supports external MySQL, Elasticsearch, Document Server, Mail Server

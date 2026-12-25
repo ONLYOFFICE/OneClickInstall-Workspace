@@ -1,8 +1,8 @@
 #!/bin/bash
 # Fake Docker CLI for the tests of the installers: there is no daemon, it remembers the containers it was asked to run and answers questions about them.
 # State lives in $FAKE_DOCKER_STATE: docker.log (every call, one per line), changes.log (the calls that change something, one option per line, and the unexpected ones),
-# "running" (the daemon is up), containers/<name>/{image,env,binds,ports,hostname,stopped}, images (repo:tag lines) and "network".
-# FAKE_DOCKER_FAIL_RUN=<name> lets the start of this container fail, FAKE_DOCKER_FAIL_PULL=<image> the pull of this image; FAKE_DOCKER_ENGINE is the version of the daemon and FAKE_DOCKER_SERVER its name. Keep this file compatible with bash 3.2, macOS runs it too.
+# "running" (the daemon is up), containers/<name>/{image,env,binds,ports,hostname,stopped,auto-remove}, images (repo:tag lines) and "network".
+# FAKE_DOCKER_FAIL_RUN=<name> lets the start of this container fail, FAKE_DOCKER_FAIL_PULL=<image> the pull of this image, FAKE_DOCKER_ZSTD_IMAGE=<image> its pull by Docker before 23; FAKE_DOCKER_ENGINE is the version of the daemon until the file "engine" has a newer one, FAKE_DOCKER_SERVER its name and FAKE_DOCKER_DRIVER its storage driver. Keep this file compatible with bash 3.2, macOS runs it too.
 
 STATE="${FAKE_DOCKER_STATE:?FAKE_DOCKER_STATE is not set}"
 echo "docker $*" >> "$STATE/docker.log"
@@ -11,6 +11,10 @@ echo "docker $*" >> "$STATE/docker.log"
 find_container () {
     CONTAINER="$STATE/containers/${1#id-}"
     [ -d "$CONTAINER" ] || { echo "Error: No such container: $1" >&2; exit 1; }
+}
+
+engine_version () {
+    cat "$STATE/engine" 2>/dev/null || echo "${FAKE_DOCKER_ENGINE:-27.3.1}"
 }
 
 # A call without an answer here must not pass unnoticed, even when the installer hides its stderr
@@ -85,6 +89,7 @@ inspect_container () {
     case "$2" in
         *.Config.Image*) cat "$CONTAINER/image" ;;
         *.Config.Hostname*) cat "$CONTAINER/hostname" ;;
+        *.HostConfig.AutoRemove*) [ -f "$CONTAINER/auto-remove" ] && echo "true /${CONTAINER##*/}" || echo "false /${CONTAINER##*/}" ;;
         # A list printed with println ends with an empty line, as docker adds its own newline
         *.HostConfig.Binds*) cat "$CONTAINER/binds"; echo ;;
         *.Config.Volumes*) image_volumes "$(cat "$CONTAINER/image")"; echo ;;
@@ -138,22 +143,28 @@ case "$1" in
         case "$*" in
             *MemTotal*) echo "${FAKE_DOCKER_MEM:-17179869184}" ;;
             *NCPU*) echo "${FAKE_DOCKER_CPU:-8}" ;;
-            *ServerVersion*) echo "${FAKE_DOCKER_ENGINE:-27.3.1}" ;;
+            *ServerVersion*) engine_version ;;
+            *Driver*) echo "${FAKE_DOCKER_DRIVER:-overlay2}" ;;
         esac
         ;;
     login)
         cat > /dev/null
         ;;
     ps)
-        # docker ps -a --format '{{.Names}}'
-        [ ! -d "$STATE/containers" ] || ls "$STATE/containers"
+        # docker ps [-a] --format '{{.Names}}', only the running containers without -a
+        for CONTAINER in "$STATE"/containers/*; do
+            [ ! -d "$CONTAINER" ] || [[ "$2" != "-a" && -f "$CONTAINER/stopped" ]] || echo "${CONTAINER##*/}"
+        done
         ;;
     inspect)
         if [ "$2" = "--type=image" ]; then
             grep -qxF -- "${!#}" "$STATE/images" || exit 1
             echo "sha256:${!#}"
         else
-            inspect_container "${!#}" "$*"
+            # docker inspect <option>... <container>..., every option has its value after "="
+            for NAME in "${@:2}"; do
+                [[ "$NAME" == -* ]] || inspect_container "$NAME" "$*"
+            done
         fi
         ;;
     port)
@@ -176,6 +187,10 @@ case "$1" in
         ;;
     pull)
         [ "$2" != "${FAKE_DOCKER_FAIL_PULL:-}" ] || { echo "failed to pull $2" >&2; exit 1; }
+        if [ "$2" = "${FAKE_DOCKER_ZSTD_IMAGE:-}" ] && [ "$(engine_version | cut -d . -f 1)" -lt 23 ]; then
+            echo "failed to register layer: Error processing tar file(exit status 1): archive/tar: invalid tar header" >&2
+            exit 1
+        fi
         echo "$2" >> "$STATE/images"
         ;;
     load)
@@ -196,10 +211,15 @@ case "$1" in
         exec_in_container "$@"
         ;;
     start | restart | stop)
-        find_container "$2"
-        rm -f "$CONTAINER/stopped"
-        [ "$1" != "stop" ] || touch "$CONTAINER/stopped"
-        echo "$2"
+        # docker stop [-t <seconds>] <container>...
+        CONTAINERS=("${@:2}")
+        [ "$2" != "-t" ] || CONTAINERS=("${@:4}")
+        for NAME in "${CONTAINERS[@]}"; do
+            find_container "$NAME"
+            rm -f "$CONTAINER/stopped"
+            [ "$1" != "stop" ] || touch "$CONTAINER/stopped"
+            echo "$NAME"
+        done
         ;;
     rm)
         find_container "${!#}"

@@ -45,6 +45,14 @@ component_is_outdated() {
     [ "${UPDATE}" = "true" ] && needs_replacement "${!CONTAINER_VARIABLE}" "${!IMAGE_VARIABLE}" "${!VERSION_VARIABLE}"
 }
 
+# Lets update_docker stop the containers with open documents and databases, Docker itself gives them only a few seconds. Docs are the first: they save the documents to the portal
+stop_for_docker_update() {
+    stop_prepared_container "${DOCUMENT_CONTAINER_NAME}" save_open_documents
+    stop_prepared_container "${COMMUNITY_CONTAINER_NAME}" stop_community_server_services
+    stop_prepared_container "${MAIL_CONTAINER_NAME}" stop_mail_server_database
+    stop_prepared_container "${MYSQL_CONTAINER_NAME}"
+}
+
 # The installation goes on after a failed start, so the other components are still connected to each other, and fails at the end
 report_failed_start() {
     echo "Failed to start $1" >&2

@@ -158,7 +158,9 @@ docker pull onlyoffice/controlpanel:3.6.2.554
 docker pull onlyoffice/communityserver:12.9.2.2000
 docker restart id-onlyoffice-mysql-server
 docker start id-onlyoffice-elasticsearch
-docker exec onlyoffice-document-server bash /usr/bin/documentserver-prepare4shutdown.sh
+docker exec onlyoffice-document-server test \
+    -x /usr/bin/documentserver-prepare4shutdown
+docker exec onlyoffice-document-server /usr/bin/documentserver-prepare4shutdown
 docker stop onlyoffice-document-server
 docker rm \
     -f onlyoffice-document-server

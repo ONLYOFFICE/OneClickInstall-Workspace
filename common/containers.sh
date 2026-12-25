@@ -16,7 +16,8 @@ die_without_docker_ce() {
 
 install_docker_on_rhel() {
     [ "${REV}" -gt 7 ] || die_without_docker_ce rhel
-    yum remove -y docker docker-client docker-client-latest docker-common docker-latest docker-latest-logrotate docker-logrotate docker-engine podman runc >/dev/null
+    # An update of Docker keeps podman
+    is_command_exists docker || yum remove -y docker docker-client docker-client-latest docker-common docker-latest docker-latest-logrotate docker-logrotate docker-engine podman runc >/dev/null
     yum install -y yum-utils
     yum-config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
     yum install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin
@@ -24,7 +25,8 @@ install_docker_on_rhel() {
 
 install_docker() {
     case "${DIST}" in
-        Ubuntu | Debian | CentOS* | Fedora ) install_command curl; run_remote_bash https://get.docker.com ;;
+        # dpkg cannot ask about an edited /etc/default/docker there: the script has no stdin
+        Ubuntu | Debian | CentOS* | Fedora ) install_command curl; DPKG_FORCE=confold run_remote_bash https://get.docker.com ;;
         "Red Hat Enterprise Linux"* ) install_docker_on_rhel ;;
         altlinux ) install_command docker docker-io ;;
         openkylin ) install_command docker docker.io ;;
@@ -33,6 +35,19 @@ install_docker() {
     esac
     is_command_exists docker || die "error while installing docker"
     systemctl enable --now docker
+}
+
+# Succeeds when install_docker brings a newer version of the installed Docker
+can_update_docker() {
+    local DOCKER_COMMAND
+    case "${DIST}" in
+        Ubuntu | Debian | CentOS* | Fedora ) ;;
+        "Red Hat Enterprise Linux"* ) [ "${REV}" -gt 7 ] || return 1 ;;
+        * ) return 1 ;;
+    esac
+    # A snap or static binaries would stay on the host next to the new packages
+    DOCKER_COMMAND=$(command -v docker)
+    dpkg -S "${DOCKER_COMMAND}" >/dev/null 2>&1 || rpm -qf "${DOCKER_COMMAND}" >/dev/null 2>&1
 }
 
 # Installs Docker when the host has none and starts it
@@ -48,6 +63,15 @@ prepare_docker() {
 # Prints the ID of a container, or nothing when there is no such container: get_container_id <container>
 get_container_id() {
     docker inspect --type=container --format='{{.Id}}' "$1" 2>/dev/null
+}
+
+# Succeeds when this run leaves the installed container as it is, so it needs no new image: keeps_installed_container <container>
+keeps_installed_container() {
+    [ "${UPDATE}" != "true" ] && [ -n "$(get_container_id "$1")" ]
+}
+
+container_is_running() {
+    docker ps --format '{{.Names}}' | grep -qxF -- "$1"
 }
 
 # Prints the value of an environment variable of a container: get_container_env <container> <variable>
@@ -110,6 +134,15 @@ warn_about_lost_data() {
     [ -z "${LOST_DATA}" ] || warn "the new container does not get the data that ${CONTAINER} keeps outside of ${BASE_DIR}:${LOST_DATA}"
 }
 
+# Lets Docs save the open documents, it does not open any after this until it starts again
+save_open_documents() {
+    if docker exec "${DOCUMENT_CONTAINER_NAME}" test -x /usr/bin/documentserver-prepare4shutdown; then
+        docker exec "${DOCUMENT_CONTAINER_NAME}" /usr/bin/documentserver-prepare4shutdown
+    else
+        docker exec "${DOCUMENT_CONTAINER_NAME}" bash /usr/bin/documentserver-prepare4shutdown.sh
+    fi
+}
+
 remove_container() {
     echo "Removing the container $1"
     docker stop "$1"
@@ -149,8 +182,8 @@ resolve_version() {
     printf -v "$1" '%s' "$(get_available_version "$2" "${3:-}")"
 }
 
-# Prints what to do when Docker is too old for an image: Docs images have zstd layers since 10.1, which Docker before 23.0 cannot unpack: old_docker_hint <image name> <version>
-old_docker_hint() {
+# Prints why Docker is too old for an image, nothing when it is not: Docs images have zstd layers since 10.1, which Docker before 23.0 cannot unpack: old_docker_reason <image name> <version>
+old_docker_reason() {
     local ENGINE_VERSION
     [[ "${1##*/}" == *documentserver* ]] || return 0
     version_at_least "$2" 10.1 || return 0
@@ -158,24 +191,108 @@ old_docker_hint() {
     ! docker version 2>/dev/null | grep -q "Podman Engine" || return 0
     ENGINE_VERSION=$(docker info --format '{{.ServerVersion}}' 2>/dev/null)
     [ -z "${ENGINE_VERSION}" ] || version_at_least "${ENGINE_VERSION}" 23 ||
-        echo "Docs images since 10.1 need Docker 23.0 or later, this host has Docker ${ENGINE_VERSION}. Newer versions do not start with the storage drivers aufs, devicemapper and overlay: if docker info shows one of them, write down the settings of the installed containers (docker inspect) and move to overlay2 first. The move hides the containers, so the next run then needs these settings as options and no --update. Update Docker and run this script again: https://docs.docker.com/engine/install/ or, on Debian, Ubuntu, CentOS and Fedora, curl -fsSL https://get.docker.com | sh"
+        echo "Docs images since 10.1 need Docker 23.0 or later, this host has Docker ${ENGINE_VERSION}"
+}
+
+# Exits when a newer Docker would not start on this host: 24 dropped the storage drivers aufs and overlay, 25 devicemapper, 23 to 28 some settings
+check_docker_can_be_newer() {
+    local STORAGE_DRIVER DAEMON_OPTIONS PROXY_SETTING REMOVED_SETTING
+    STORAGE_DRIVER=$(docker info --format '{{.Driver}}' 2>/dev/null)
+    case "${STORAGE_DRIVER}" in
+        aufs | devicemapper | overlay ) die "$1. Newer versions do not start with its storage driver ${STORAGE_DRIVER}, so move to overlay2 before you update Docker. The move hides the installed containers: write down their settings (docker inspect), the next run needs them as options and no --update. See https://docs.docker.com/engine/storage/drivers/overlayfs-driver/" ;;
+    esac
+    # The unit of the new packages does not read /etc/default/docker, and it has dockerd in another folder than docker.io
+    DAEMON_OPTIONS=$(ps -p "$(cat /var/run/docker.pid 2>/dev/null)" -o args= 2>/dev/null | sed -E 's/^[^ ]+//; s/ (-H|--host)[ =]fd:\/\///; s/ *--containerd[ =][^ ]+//; s/^ +//; s/ +$//')
+    [ -z "${DAEMON_OPTIONS}" ] || die "$1. Its daemon runs with the options ${DAEMON_OPTIONS}, which the new version may lose or refuse: move them to /etc/docker/daemon.json before you update Docker"
+    if grep -qs '^EnvironmentFile=.*/etc/default/docker' /lib/systemd/system/docker.service; then
+        PROXY_SETTING=$(grep -soiE '^[[:space:]]*(https?|no)_proxy' /etc/default/docker | head -n 1)
+        [ -z "${PROXY_SETTING}" ] || die "$1. The new version does not read ${PROXY_SETTING} from /etc/default/docker: move the proxy to a systemd drop-in before you update Docker, see https://docs.docker.com/engine/daemon/proxy/"
+    fi
+    REMOVED_SETTING=$(grep -soE '"(graph|cluster-store|cluster-advertise|oom-score-adjust|api-cors-header)"' /etc/docker/daemon.json | head -n 1)
+    [ -z "${REMOVED_SETTING}" ] || die "$1. Newer versions do not start with the setting ${REMOVED_SETTING} in /etc/docker/daemon.json, so remove it before you update Docker (data-root replaces graph). See https://docs.docker.com/engine/deprecated/"
+}
+
+# Stops a running container after a function has prepared it: stop_prepared_container <container> [function]
+stop_prepared_container() {
+    container_is_running "$1" || return 0
+    PREPARED_CONTAINER="$1"
+    [ -z "${2:-}" ] || "$2"
+    # Older versions of the installer left the default of 10 seconds, which is too short for a database
+    docker stop -t 60 "$1"
+    PREPARED_CONTAINER=""
+}
+
+# Prints the running containers that were started with --rm, or the others: running_containers <true|false>
+running_containers() {
+    docker ps --format '{{.Names}}' | xargs -r docker inspect --type=container --format='{{.HostConfig.AutoRemove}} {{.Name}}' | sed -n "s#^$1 /##p"
+}
+
+# Starts the containers that ran before the update of Docker, which itself starts only those with a restart policy
+start_containers_again() {
+    trap - EXIT
+    timeout 60 bash -c 'until docker info >/dev/null 2>&1; do sleep 2; done' ||
+        die "Docker does not start after the update, see journalctl -u docker. These containers ran before it: ${RUNNING_CONTAINERS//$'\n'/ }"
+    # An interrupted preparation leaves the container running without its services
+    [ -z "${PREPARED_CONTAINER:-}" ] || docker restart -t 60 "${PREPARED_CONTAINER}" >/dev/null
+    xargs -r docker start <<< "${RUNNING_CONTAINERS}" >/dev/null || warn "not all containers that ran before the update of Docker have started again, see docker ps -a"
+}
+
+# Updates Docker when it is too old for an image and succeeds only then, or exits when the user does not agree to that: update_docker <image name> <version>
+update_docker() {
+    local REASON REMOVED_CONTAINERS MANUAL="https://docs.docker.com/engine/install/"
+    REASON=$(old_docker_reason "$1" "$2")
+    [ -n "${REASON}" ] || return 1
+    check_docker_can_be_newer "${REASON}"
+    can_update_docker || die "${REASON}. Update Docker and run this script again: ${MANUAL}"
+    REMOVED_CONTAINERS=$(running_containers true | paste -sd ' ' -)
+    [ -z "${REMOVED_CONTAINERS}" ] || warn "the update of Docker removes the containers that were started with --rm: ${REMOVED_CONTAINERS}"
+
+    if [ -z "${UPDATE_DOCKER}" ] && [ "${NON_INTERACTIVE:-false}" != "true" ] && [ -t 0 ]; then
+        echo "${REASON}."
+        echo "The update of Docker restarts all containers of this host, also those of other applications."
+        ! ask_yes_no "Update Docker now" || UPDATE_DOCKER="true"
+    fi
+    [ "${UPDATE_DOCKER}" = "true" ] || die "${REASON}. Run this script again with --updatedocker true to update Docker, this restarts all containers of this host, or update it yourself: ${MANUAL}"
+
+    echo "Updating Docker..."
+    # Read after the question, which may wait for long; the oldest first: a container may need the network of an older one
+    RUNNING_CONTAINERS=$(running_containers false | tac)
+    # Ctrl+C in the script of Docker ends the installer too
+    trap start_containers_again EXIT
+    stop_for_docker_update
+    install_docker
+    # A later "apt purge docker.io" would run this script of the replaced package and delete the data of the new Docker
+    rm -f /var/lib/docker/nuke-graph-directory.sh
+    # The new daemon does not start while the socket unit of the old package is active, and some packages leave the old daemon running
+    if ! docker info >/dev/null 2>&1 || { [ -n "$(old_docker_reason "$1" "$2")" ] && version_at_least "$(dockerd --version | grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1)" 23; }; then
+        systemctl stop docker.socket docker.service
+        systemctl reset-failed docker.socket docker.service
+        systemctl start docker.service
+    fi
+    start_containers_again
+    REASON=$(old_docker_reason "$1" "$2")
+    [ -z "${REASON}" ] || die "Docker could not be updated, see the messages above. ${REASON}: ${MANUAL}"
 }
 
 # Pulls an image that the host does not have, or with "true" as the third argument also one that it has, because its tag may have moved: pull_image <image name> <version> [true|false]
 pull_image() {
-    local IMAGE="$1:$2" ATTEMPT OLD_DOCKER
+    local IMAGE="$1:$2" ATTEMPT PULL_ERROR
     [ -n "$1" ] && [ -n "$2" ] || die "Docker pull argument exception: repository=$1, tag=$2"
     if [ "${3:-false}" != "true" ] && docker images --format '{{.Repository}}:{{.Tag}}' | grep -qxF -- "${IMAGE}"; then
         return 0
     fi
     # The version tells the compression only on Docker Hub: latest may be an older version, and a copy in another registry may have gzip layers
-    OLD_DOCKER=$(old_docker_hint "$1" "$2")
-    [[ -z "${OLD_DOCKER}" || ! "${IMAGE}" =~ ^onlyoffice/[^/:]+:[0-9.]+$ ]] || die "${OLD_DOCKER}"
+    [[ ! "${IMAGE}" =~ ^onlyoffice/[^/:]+:[0-9.]+$ ]] || update_docker "$1" "$2"
     for ATTEMPT in 1 2 3; do
-        ! docker pull "${IMAGE}" || return 0
+        # The output goes straight to the terminal, the error is needed below too
+        ! { PULL_ERROR=$(set -o pipefail; docker pull "${IMAGE}" 2>&1 >&3 | tee >(cat >&2)); } 3>&1 || return 0
+        if [[ "${PULL_ERROR}" == *"invalid tar header"* ]] && update_docker "$1" "$2"; then
+            pull_image "$@"
+            return
+        fi
         [ "${ATTEMPT}" -eq 3 ] || warn "attempt ${ATTEMPT} to pull ${IMAGE} failed, trying again"
     done
-    die "Failed to pull Docker image ${IMAGE}${OLD_DOCKER:+. If the message above is about an invalid tar header, this is the reason: ${OLD_DOCKER}}"
+    die "Failed to pull Docker image ${IMAGE}"
 }
 
 # Loads an image archive and prints the name:tag of one image in it. $2 is a part of the expected name, $3 the required tag, $4 the preferred tag, $5 the preferred name when $2 fits several images

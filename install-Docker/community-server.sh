@@ -42,6 +42,11 @@ community_server_is_outdated() {
     fi
 }
 
+stop_community_server_services() {
+    docker exec "${COMMUNITY_CONTAINER_NAME}" service god stop || echo "${COMMUNITY_CONTAINER_NAME} god service could not be stopped correctly."
+    docker exec "${COMMUNITY_CONTAINER_NAME}" service mysql stop || echo "${COMMUNITY_CONTAINER_NAME} mysql service could not be stopped correctly."
+}
+
 # Removes the installed container, the new one takes over its port
 remove_community_server() {
     local INSTALLED_PORT
@@ -50,8 +55,7 @@ remove_community_server() {
     # docker port does not answer for a stopped container, --communityport can give it another port: "80/tcp":[{"HostIp":"","HostPort":"8080"}]
     [ -n "${INSTALLED_PORT}${COMMUNITY_PORT}" ] || INSTALLED_PORT=$(docker inspect --type=container --format='{{json .HostConfig.PortBindings}}' "${COMMUNITY_CONTAINER_NAME}" | sed -nE 's/.*"80\/tcp":\[\{[^]]*"HostPort":"([0-9]+)".*/\1/p')
     COMMUNITY_PORT="${INSTALLED_PORT:-${COMMUNITY_PORT}}"
-    docker exec "${COMMUNITY_CONTAINER_NAME}" service god stop || echo "${COMMUNITY_CONTAINER_NAME} god service could not be stopped correctly."
-    docker exec "${COMMUNITY_CONTAINER_NAME}" service mysql stop || echo "${COMMUNITY_CONTAINER_NAME} mysql service could not be stopped correctly."
+    stop_community_server_services
     remove_container "${COMMUNITY_CONTAINER_NAME}"
 }
 

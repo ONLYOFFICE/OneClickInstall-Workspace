@@ -23,8 +23,10 @@ prepare_installer () {
     sed -i 's|^BASE_DIR="/app/${PRODUCT}"|BASE_DIR="$TEST_BASE_DIR"|' "$WORK_DIR/installer/install-Docker/args.sh"
     sed -i -e '/^root_checking() {/a return 0' \
         -e '/^get_os_info() {/a KERNEL="6.8.0"; DIST="Ubuntu"; REV="24.04"; return 0' "$WORK_DIR/installer/common/docker.sh"
+    # The settings of the daemon come from the folder "host" of the scenario
+    sed -i -E '/grep -/s# (/lib/systemd/system/docker\.service|/etc/default/docker|/etc/docker/daemon\.json)# "$FAKE_DOCKER_STATE/host"\1#' "$WORK_DIR/installer/common/containers.sh"
     # A renamed function would let the installer write to the real /app
-    if [ "$(cat "$WORK_DIR/installer/install-Docker/args.sh" "$WORK_DIR/installer/common/docker.sh" | grep -cE '^(BASE_DIR="\$TEST_BASE_DIR"|return 0|KERNEL="6\.8\.0")')" -ne 3 ]; then
+    if [ "$(cat "$WORK_DIR/installer/install-Docker/args.sh" "$WORK_DIR/installer/common/"{docker,containers}.sh | grep -cE '^(BASE_DIR="\$TEST_BASE_DIR"|return 0|KERNEL="6\.8\.0")| "\$FAKE_DOCKER_STATE/host"/')" -ne 6 ]; then
         echo "The installer has changed, update prepare_installer in tests/docker-args/check.sh" >&2
         exit 1
     fi
@@ -41,17 +43,24 @@ prepare_fake_commands () {
     mkdir "$FAKE_BIN"
     cp tests/fake-bin/docker "$FAKE_BIN/"
     chmod +x "$FAKE_BIN/docker"
-    for NAME in chown nc netstat service sleep ss; do
+    for NAME in chown dpkg nc netstat service sleep ss; do
         fake_command "$NAME" ""
     done
-    for NAME in apt-get dnf systemctl yum; do
+    fake_command systemctl 'echo "systemctl $*" >> "$FAKE_DOCKER_STATE/changes.log"'
+    for NAME in apt-get dnf yum; do
         fake_command "$NAME" "echo \"Unexpected call: $NAME \$*\" >> \"\$FAKE_DOCKER_STATE/changes.log\"; exit 1"
     done
-    # Serves the parts of the installer from its folder, where run_installer starts it: curl <option>... <address of the part> -o <file>
-    fake_command curl '[[ "${*: -3:1}" == https://download.onlyoffice.com/*/* && "${*: -2:1}" == "-o" ]] && cp "$(cut -d / -f 5- <<< "${*: -3:1}")" "${*: -1}" && exit
+    fake_command dockerd 'echo "Docker version $(cat "$FAKE_DOCKER_STATE/engine" 2>/dev/null || echo "$FAKE_DOCKER_ENGINE"), build 0000000"'
+    fake_command update-fake-docker 'echo "get.docker.com" >> "$FAKE_DOCKER_STATE/changes.log"; [ -z "$FAKE_DOCKER_FAIL_UPDATE" ] || exit 1; echo "29.0.0" > "$FAKE_DOCKER_STATE/engine"'
+    # Serves the parts of the installer from its folder, where run_installer starts it, and a script that updates the fake docker: curl <option>... <address> -o <file>
+    fake_command curl '[ "${*: -3:1}" = "https://get.docker.com" ] && echo "update-fake-docker" > "${*: -1}" && exit
+[[ "${*: -3:1}" == https://download.onlyoffice.com/*/* && "${*: -2:1}" == "-o" ]] && cp "$(cut -d / -f 5- <<< "${*: -3:1}")" "${*: -1}" && exit
 echo "Unexpected call: curl $*" >> "$FAKE_DOCKER_STATE/changes.log"; exit 1'
     fake_command date 'echo "$FAKE_DATE"'
     fake_command free 'echo "Mem: 16000"'
+    # The update of Docker deletes a file of the replaced package, which this host may have
+    fake_command rm '[ "${*: -1}" = "/var/lib/docker/nuke-graph-directory.sh" ] || exec /bin/rm "$@"'
+    fake_command ps 'echo "/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock $FAKE_DOCKER_OPTIONS"'
     fake_command hostname 'echo "192.0.2.10"'
 }
 
@@ -66,8 +75,12 @@ scenario () {
     FAKE_DATE="2026-01-01T00:00:00"
     FAKE_DOCKER_FAIL_RUN=""
     FAKE_DOCKER_FAIL_PULL=""
+    FAKE_DOCKER_FAIL_UPDATE=""
     FAKE_DOCKER_ENGINE=""
     FAKE_DOCKER_SERVER=""
+    FAKE_DOCKER_DRIVER=""
+    FAKE_DOCKER_OPTIONS=""
+    FAKE_DOCKER_ZSTD_IMAGE=""
     mkdir "$STATE"
     touch "$STATE/running"
 }
@@ -77,8 +90,9 @@ run_installer () {
     [ "$SKIP_SCENARIO" = "false" ] || return 0
     : > "$STATE/changes.log"
     ( cd "$WORK_DIR/installer" && env -i PATH="$FAKE_BIN:$PATH" HOME="$STATE" TEST_BASE_DIR="$STATE/app" FAKE_DATE="$FAKE_DATE" \
-        FAKE_DOCKER_STATE="$STATE" FAKE_DOCKER_FAIL_RUN="$FAKE_DOCKER_FAIL_RUN" FAKE_DOCKER_FAIL_PULL="$FAKE_DOCKER_FAIL_PULL" \
-        FAKE_DOCKER_ENGINE="$FAKE_DOCKER_ENGINE" FAKE_DOCKER_SERVER="$FAKE_DOCKER_SERVER" bash install.sh "$@" < /dev/null ) > "$STATE/output" 2>&1
+        FAKE_DOCKER_STATE="$STATE" FAKE_DOCKER_FAIL_RUN="$FAKE_DOCKER_FAIL_RUN" FAKE_DOCKER_FAIL_PULL="$FAKE_DOCKER_FAIL_PULL" FAKE_DOCKER_FAIL_UPDATE="$FAKE_DOCKER_FAIL_UPDATE" \
+        FAKE_DOCKER_ENGINE="$FAKE_DOCKER_ENGINE" FAKE_DOCKER_SERVER="$FAKE_DOCKER_SERVER" \
+        FAKE_DOCKER_DRIVER="$FAKE_DOCKER_DRIVER" FAKE_DOCKER_OPTIONS="$FAKE_DOCKER_OPTIONS" FAKE_DOCKER_ZSTD_IMAGE="$FAKE_DOCKER_ZSTD_IMAGE" bash install.sh "$@" < /dev/null ) > "$STATE/output" 2>&1
     local RC=$?
     {
         echo "\$ install.sh $*"

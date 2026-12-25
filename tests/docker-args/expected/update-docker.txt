@@ -1,0 +1,315 @@
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.8.0.1971 -dv 10.0.0 -cpv 3.5.5.549 -mv 1.6.75 -md example.com
+docker network create \
+    --driver bridge \
+    onlyoffice
+docker pull mysql:8.4.0
+docker pull onlyoffice/elasticsearch:7.16.3
+docker pull onlyoffice/documentserver-ee:10.0.0
+docker pull onlyoffice/mailserver:1.6.75
+docker pull onlyoffice/controlpanel:3.5.5.549
+docker pull onlyoffice/communityserver:12.8.0.1971
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-mysql-server \
+    -v /app/onlyoffice/mysql/conf.d:/etc/mysql/conf.d \
+    -v /app/onlyoffice/mysql/data:/var/lib/mysql \
+    -v /app/onlyoffice/mysql/initdb:/docker-entrypoint-initdb.d \
+    -v /app/onlyoffice/mysql/logs:/var/log/mysql \
+    -e MYSQL_ROOT_PASSWORD=my-secret-pw \
+    -e MYSQL_DATABASE=onlyoffice \
+    mysql:8.4.0
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-elasticsearch \
+    -e discovery.type=single-node \
+    -e bootstrap.memory_lock=true \
+    -e ingest.geoip.downloader.enabled=false \
+    -e ES_JAVA_OPTS=-Xms4g -Xmx4g -Dlog4j2.formatMsgNoLookups=true -XX:-UseContainerSupport \
+    -e JDK_JAVA_OPTIONS=-XX:-UseContainerSupport \
+    -e indices.fielddata.cache.size=30% \
+    -e indices.memory.index_buffer_size=30% \
+    --ulimit nofile=65535:65535 \
+    --ulimit memlock=-1:-1 \
+    -v /app/onlyoffice/elasticsearch/data:/usr/share/elasticsearch/data \
+    onlyoffice/elasticsearch:7.16.3
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-document-server \
+    --stop-timeout 60 \
+    -e JWT_ENABLED=true \
+    -e JWT_HEADER=AuthorizationJwt \
+    -e JWT_SECRET=<random 1, 32 characters> \
+    -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/Data \
+    -v /app/onlyoffice/DocumentServer/logs:/var/log/onlyoffice \
+    -v /app/onlyoffice/DocumentServer/fonts:/usr/share/fonts/truetype/custom \
+    -v /app/onlyoffice/DocumentServer/forgotten:/var/lib/onlyoffice/documentserver/App_Data/cache/files/forgotten \
+    onlyoffice/documentserver-ee:10.0.0
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-mail-server \
+    --init \
+    --privileged \
+    -p 25:25 \
+    -p 143:143 \
+    -p 587:587 \
+    -p 465:465 \
+    -p 993:993 \
+    -p 995:995 \
+    -p 4190:4190 \
+    -e MYSQL_SERVER=onlyoffice-mysql-server \
+    -e MYSQL_SERVER_PORT=3306 \
+    -e MYSQL_ROOT_USER=root \
+    -e MYSQL_ROOT_PASSWD=my-secret-pw \
+    -e MYSQL_SERVER_DB_NAME=onlyoffice_mailserver \
+    -v /app/onlyoffice/MailServer/data:/var/vmail \
+    -v /app/onlyoffice/MailServer/data/certs:/etc/pki/tls/mailserver \
+    -v /app/onlyoffice/MailServer/logs:/var/log \
+    -h example.com \
+    onlyoffice/mailserver:1.6.75
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-control-panel \
+    -e ONLYOFFICE_CORE_MACHINEKEY=<random 2, 12 characters> \
+    -v /var/run/docker.sock:/var/run/docker.sock \
+    -v /app/onlyoffice/CommunityServer/data:/app/onlyoffice/CommunityServer/data \
+    -v /app/onlyoffice/ControlPanel/data:/var/www/onlyoffice/Data \
+    -v /app/onlyoffice/ControlPanel/logs:/var/log/onlyoffice \
+    onlyoffice/controlpanel:3.5.5.549
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-community-server \
+    --stop-signal=SIGRTMIN+3 \
+    --stop-timeout 60 \
+    --privileged \
+    -p 80:80 \
+    -p 443:443 \
+    -p 5222:5222 \
+    --cgroupns host \
+    -e MYSQL_SERVER_ROOT_PASSWORD=my-secret-pw \
+    -e MYSQL_SERVER_DB_NAME=onlyoffice \
+    -e MYSQL_SERVER_HOST=onlyoffice-mysql-server \
+    -e MYSQL_SERVER_USER=onlyoffice_user \
+    -e MYSQL_SERVER_PASS=onlyoffice_pass \
+    -e ELASTICSEARCH_SERVER_HOST=onlyoffice-elasticsearch \
+    -e ELASTICSEARCH_SERVER_HTTPPORT=9200 \
+    -e MAIL_SERVER_API_HOST=onlyoffice-mail-server \
+    -e MAIL_SERVER_DB_HOST=onlyoffice-mysql-server \
+    -e MAIL_SERVER_DB_NAME=onlyoffice_mailserver \
+    -e MAIL_SERVER_DB_PORT=3306 \
+    -e MAIL_SERVER_DB_USER=root \
+    -e MAIL_SERVER_DB_PASS=my-secret-pw \
+    -e MAIL_DOMAIN_NAME=example.com \
+    -e MAIL_IMAPSYNC_START_DATE=2026-01-01T00:00:00 \
+    -e DOCUMENT_SERVER_PORT_80_TCP_ADDR=onlyoffice-document-server \
+    -e DOCUMENT_SERVER_JWT_ENABLED=true \
+    -e DOCUMENT_SERVER_JWT_HEADER=AuthorizationJwt \
+    -e DOCUMENT_SERVER_JWT_SECRET=<random 1, 32 characters> \
+    -e CONTROL_PANEL_PORT_80_TCP=80 \
+    -e CONTROL_PANEL_PORT_80_TCP_ADDR=onlyoffice-control-panel \
+    -e ONLYOFFICE_CORE_MACHINEKEY=<random 2, 12 characters> \
+    -v /app/onlyoffice/CommunityServer/letsencrypt:/etc/letsencrypt \
+    -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
+    -v /app/onlyoffice/CommunityServer/data:/var/www/onlyoffice/Data \
+    -v /app/onlyoffice/CommunityServer/logs:/var/log/onlyoffice \
+    -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/DocumentServerData \
+    onlyoffice/communityserver:12.8.0.1971
+docker exec \
+    -d onlyoffice-community-server \
+    bash \
+    -c [ -d /var/www/onlyoffice/Data/partnerdata ] && cp /var/www/onlyoffice/Data/partnerdata/* /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/onlyoffice/Data/partnerdata
+docker exec id-onlyoffice-document-server id \
+    -u ds
+docker exec id-onlyoffice-community-server chown \
+    -R 109:onlyoffice \
+    /var/www/onlyoffice/DocumentServerData
+docker exec id-onlyoffice-community-server chmod \
+    -R g+w \
+    /var/www/onlyoffice/DocumentServerData
+exit code: 0
+
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -dv 10.1.0.1 -ud true
+docker exec onlyoffice-document-server test \
+    -x /usr/bin/documentserver-prepare4shutdown
+docker exec onlyoffice-document-server /usr/bin/documentserver-prepare4shutdown
+docker stop \
+    -t 60 \
+    onlyoffice-document-server
+docker exec onlyoffice-community-server service god stop
+docker exec onlyoffice-community-server service mysql stop
+docker stop \
+    -t 60 \
+    onlyoffice-community-server
+docker exec onlyoffice-mail-server service mysqld stop
+docker stop \
+    -t 60 \
+    onlyoffice-mail-server
+docker stop \
+    -t 60 \
+    onlyoffice-mysql-server
+get.docker.com
+systemctl enable --now docker
+docker start onlyoffice-mysql-server onlyoffice-mail-server onlyoffice-elasticsearch onlyoffice-document-server onlyoffice-control-panel onlyoffice-community-server
+docker pull onlyoffice/documentserver-ee:10.1.0.1
+docker pull onlyoffice/mailserver:1.6.76
+docker pull onlyoffice/controlpanel:3.6.2.554
+docker pull onlyoffice/communityserver:12.9.2.2000
+docker restart id-onlyoffice-mysql-server
+docker start id-onlyoffice-elasticsearch
+docker exec onlyoffice-document-server test \
+    -x /usr/bin/documentserver-prepare4shutdown
+docker exec onlyoffice-document-server /usr/bin/documentserver-prepare4shutdown
+docker stop onlyoffice-document-server
+docker rm \
+    -f onlyoffice-document-server
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-document-server \
+    --stop-timeout 60 \
+    -e JWT_ENABLED=true \
+    -e JWT_HEADER=AuthorizationJwt \
+    -e JWT_SECRET=<random 1, 32 characters> \
+    -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/Data \
+    -v /app/onlyoffice/DocumentServer/logs:/var/log/onlyoffice \
+    -v /app/onlyoffice/DocumentServer/fonts:/usr/share/fonts/truetype/custom \
+    -v /app/onlyoffice/DocumentServer/forgotten:/var/lib/onlyoffice/documentserver/App_Data/cache/files/forgotten \
+    onlyoffice/documentserver-ee:10.1.0.1
+docker exec onlyoffice-mail-server service mysqld stop
+docker stop onlyoffice-mail-server
+docker rm \
+    -f onlyoffice-mail-server
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-mail-server \
+    --init \
+    --privileged \
+    -p 25:25 \
+    -p 143:143 \
+    -p 587:587 \
+    -p 465:465 \
+    -p 993:993 \
+    -p 995:995 \
+    -p 4190:4190 \
+    -e MYSQL_SERVER=onlyoffice-mysql-server \
+    -e MYSQL_SERVER_PORT=3306 \
+    -e MYSQL_ROOT_USER=root \
+    -e MYSQL_ROOT_PASSWD=my-secret-pw \
+    -e MYSQL_SERVER_DB_NAME=onlyoffice_mailserver \
+    -v /app/onlyoffice/MailServer/data:/var/vmail \
+    -v /app/onlyoffice/MailServer/data/certs:/etc/pki/tls/mailserver \
+    -v /app/onlyoffice/MailServer/logs:/var/log \
+    -h example.com \
+    onlyoffice/mailserver:1.6.76
+docker stop onlyoffice-control-panel
+docker rm \
+    -f onlyoffice-control-panel
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-control-panel \
+    -e ONLYOFFICE_CORE_MACHINEKEY=<random 2, 12 characters> \
+    -v /var/run/docker.sock:/var/run/docker.sock \
+    -v /app/onlyoffice/CommunityServer/data:/app/onlyoffice/CommunityServer/data \
+    -v /app/onlyoffice/ControlPanel/data:/var/www/onlyoffice/Data \
+    -v /app/onlyoffice/ControlPanel/logs:/var/log/onlyoffice \
+    onlyoffice/controlpanel:3.6.2.554
+docker exec \
+    -d onlyoffice-community-server \
+    bash \
+    -c cp -rf /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /var/www/onlyoffice/Data/
+docker exec onlyoffice-community-server service god stop
+docker exec onlyoffice-community-server service mysql stop
+docker stop onlyoffice-community-server
+docker rm \
+    -f onlyoffice-community-server
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-community-server \
+    --stop-signal=SIGRTMIN+3 \
+    --stop-timeout 60 \
+    --privileged \
+    -p 80:80 \
+    -p 443:443 \
+    -p 5222:5222 \
+    --cgroupns host \
+    -e MYSQL_SERVER_ROOT_PASSWORD=my-secret-pw \
+    -e MYSQL_SERVER_DB_NAME=onlyoffice \
+    -e MYSQL_SERVER_HOST=onlyoffice-mysql-server \
+    -e MYSQL_SERVER_USER=onlyoffice_user \
+    -e MYSQL_SERVER_PASS=onlyoffice_pass \
+    -e ELASTICSEARCH_SERVER_HOST=onlyoffice-elasticsearch \
+    -e ELASTICSEARCH_SERVER_HTTPPORT=9200 \
+    -e MAIL_SERVER_API_HOST=onlyoffice-mail-server \
+    -e MAIL_SERVER_DB_HOST=onlyoffice-mysql-server \
+    -e MAIL_SERVER_DB_NAME=onlyoffice_mailserver \
+    -e MAIL_SERVER_DB_PORT=3306 \
+    -e MAIL_SERVER_DB_USER=root \
+    -e MAIL_SERVER_DB_PASS=my-secret-pw \
+    -e MAIL_DOMAIN_NAME=example.com \
+    -e MAIL_IMAPSYNC_START_DATE=2026-01-01T00:00:00 \
+    -e DOCUMENT_SERVER_PORT_80_TCP_ADDR=onlyoffice-document-server \
+    -e DOCUMENT_SERVER_JWT_ENABLED=true \
+    -e DOCUMENT_SERVER_JWT_HEADER=AuthorizationJwt \
+    -e DOCUMENT_SERVER_JWT_SECRET=<random 1, 32 characters> \
+    -e CONTROL_PANEL_PORT_80_TCP=80 \
+    -e CONTROL_PANEL_PORT_80_TCP_ADDR=onlyoffice-control-panel \
+    -e ONLYOFFICE_CORE_MACHINEKEY=<random 2, 12 characters> \
+    -v /app/onlyoffice/CommunityServer/letsencrypt:/etc/letsencrypt \
+    -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
+    -v /app/onlyoffice/CommunityServer/data:/var/www/onlyoffice/Data \
+    -v /app/onlyoffice/CommunityServer/logs:/var/log/onlyoffice \
+    -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/DocumentServerData \
+    onlyoffice/communityserver:12.9.2.2000
+docker exec \
+    -d onlyoffice-community-server \
+    bash \
+    -c [ -d /var/www/onlyoffice/Data/partnerdata ] && cp /var/www/onlyoffice/Data/partnerdata/* /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/onlyoffice/Data/partnerdata
+docker exec id-onlyoffice-document-server id \
+    -u ds
+docker exec id-onlyoffice-community-server chown \
+    -R 109:onlyoffice \
+    /var/www/onlyoffice/DocumentServerData
+docker exec id-onlyoffice-community-server chmod \
+    -R g+w \
+    /var/www/onlyoffice/DocumentServerData
+Warning: the update of Docker removes the containers that were started with --rm: temporary
+exit code: 0
+
