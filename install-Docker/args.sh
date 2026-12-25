@@ -39,11 +39,17 @@ INSTALLATION_TYPE="WORKSPACE_ENTERPRISE"
 INSTALL_COMMUNITY_SERVER="true"
 INSTALL_DOCUMENT_SERVER="true"
 INSTALL_MAIL_SERVER="true"
-INSTALL_ELASTICSEARCH="true"
+# Stays empty without the parameter: only a requested Elasticsearch opens its port to other hosts
+INSTALL_ELASTICSEARCH=""
 INSTALL_CONTROLPANEL="true"
 UPDATE="false"
-# Stays empty without the parameter: an update then keeps the published ports of Elasticsearch
+# Stays empty without the parameter: an update then keeps the published ports of the installed containers
 USE_AS_EXTERNAL_SERVER=""
+# The ports that the containers open to other hosts, as docker run -p takes them; empty ones stay closed
+PUBLISHED_DOCS_PORT=""
+PUBLISHED_DOCS_HTTPS_PORT=""
+PUBLISHED_MAIL_API_PORT=""
+PUBLISH_ELASTICSEARCH="false"
 
 # Stays empty without the parameter: a stopped Community Server then keeps its port
 COMMUNITY_PORT=""
@@ -59,13 +65,18 @@ ELASTICSEARCH_PORT="9200"
 MYSQL_HOST=""
 MYSQL_PORT="3306"
 MYSQL_ROOT_USER="root"
-MYSQL_ROOT_PASSWORD="my-secret-pw"
+# set_mysql_passwords fills the passwords that the command line does not set
+MYSQL_ROOT_PASSWORD=""
 MYSQL_DATABASE="${PRODUCT}"
 MYSQL_USER="${PRODUCT}_user"
-MYSQL_PASSWORD="${PRODUCT}_pass"
+MYSQL_PASSWORD=""
 MYSQL_MAIL_DATABASE="${PRODUCT}_mailserver"
 MYSQL_MAIL_USER="mail_admin"
-MYSQL_MAIL_ROOT_PASSWORD="Isadmin123"
+MYSQL_MAIL_ROOT_PASSWORD=""
+# The password of databases that earlier releases created
+MYSQL_ROOT_DEFAULT_PASSWORD="my-secret-pw"
+# Control Panel has this password of the Mail Server user built in
+MYSQL_MAIL_DEFAULT_PASSWORD="Isadmin123"
 
 PARTNER_DATA_FILE=""
 MAKESWAP="true"
@@ -165,6 +176,15 @@ parse_arguments() {
 
 # Checks the values and applies the installation type
 validate_arguments() {
+    if [ "${USE_AS_EXTERNAL_SERVER}" = "true" ]; then
+        PUBLISHED_DOCS_PORT="80"
+        PUBLISHED_DOCS_HTTPS_PORT="${HTTPS_PORT}"
+        PUBLISHED_MAIL_API_PORT="8081"
+        # It has no password, so the option alone does not open it
+        [ "${INSTALL_ELASTICSEARCH}" != "true" ] || PUBLISH_ELASTICSEARCH="true"
+    fi
+    INSTALL_ELASTICSEARCH="${INSTALL_ELASTICSEARCH:-true}"
+
     validate_choice --installationtype "${INSTALLATION_TYPE}" GROUPS WORKSPACE WORKSPACE_ENTERPRISE
     validate_choice --installcs "${INSTALL_COMMUNITY_SERVER}" true false pull
     validate_choice --installdocs "${INSTALL_DOCUMENT_SERVER}" true false pull
@@ -213,7 +233,7 @@ DOCUMENT SERVER OPTIONS:
 --documentversion         <VERSION_TAG>          Document-Server version
 --installdocs             <true|false|pull>      Install/Update Document Server
 --documentserverip        <IP>                   Document-Server IP (if external)
---useasexternalserver     <true|false>           Expose services externally
+--useasexternalserver     <true|false>           Open the ports of Docs, Mail Server and its database to other hosts, those of Elasticsearch, which has no password, only with --installelasticsearch true. An update keeps the open ports, false closes those of the containers that it replaces
 
 MAIL SERVER OPTIONS:
 --mailimage               <NAME>|<.tar.gz>       Mail-Server image name or .tar.gz
@@ -240,13 +260,13 @@ DATABASE (MySQL) OPTIONS:
 --mysqlhost               <HOST>                 MySQL host
 --mysqlport               <PORT>                 MySQL port
 --mysqlrootuser           <USER>                 MySQL root user
---mysqlrootpassword       <PASSWORD>             MySQL root password
+--mysqlrootpassword       <PASSWORD>             MySQL root password (default for a new database: random)
 --mysqldatabase           <DB_NAME>              Community-Server DB name
 --mysqluser               <USERNAME>             Community-Server DB user
---mysqlpassword           <PASSWORD>             Community-Server DB password
+--mysqlpassword           <PASSWORD>             Community-Server DB password (default for a new database: random)
 --mysqlmaildatabase       <DB_NAME>              Mail-Server DB name
 --mysqlmailuser           <USERNAME>             Mail-Server DB user
---mysqlmailpassword       <PASSWORD>             Mail-Server DB password
+--mysqlmailpassword       <PASSWORD>             Mail-Server DB password (default for a new database that is open to other hosts: random)
 
 JWT AUTHENTICATION:
 --jwtenabled              <true|false>           Enable JWT validation
@@ -287,13 +307,14 @@ EXAMPLES:
         --maildomain yourdomain.com \\
         --useasexternalserver true
 
-    Install Community Server with Control Panel and connect it with Document Server installed on a different machine which has the 192.168.3.202 IP address:
+    Install Community Server with Control Panel and connect it with Document Server installed on a different machine which has the 192.168.3.202 IP address, the installation there shows how to read the JWT secret:
       sudo bash ${HELP_TARGET} \\
         --installcs true \\
         --installcontrolpanel true \\
         --installdocs false \\
         --installmailserver false \\
-        --documentserverip 192.168.3.202
+        --documentserverip 192.168.3.202 \\
+        --jwtsecret yoursecret
 
     Update all installed components. Stop the containers that need to be updated, remove them and run the latest versions of the corresponding components. The portal data should be picked up automatically:
       sudo bash ${HELP_TARGET} --update true

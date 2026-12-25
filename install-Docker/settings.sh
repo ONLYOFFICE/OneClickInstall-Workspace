@@ -6,6 +6,7 @@ read_settings() {
     set_jwt_parameters
     set_core_machinekey
     [ "${UPDATE}" != "true" ] || restore_settings
+    set_mysql_passwords
 }
 
 # The command line wins, then come the settings of the installed containers, then the defaults
@@ -20,21 +21,20 @@ set_jwt_parameters() {
     JWT_HEADER="${JWT_HEADER:-AuthorizationJwt}"
 
     pause_xtrace
-    if [ -z "${JWT_SECRET}" ] && [ "${USE_AS_EXTERNAL_SERVER}" != "true" ]; then
+    if [ -z "${JWT_SECRET}" ]; then
         JWT_SECRET=$(random_string 32)
-        [ "${JWT_ENABLED}" != "true" ] || JWT_MESSAGE="JWT is enabled by default. A random secret is generated automatically."
+        if [ "${JWT_ENABLED}" = "true" ]; then
+            JWT_MESSAGE="JWT is enabled by default. A random secret is generated automatically."
+            [ -z "${DOCUMENT_SERVER_HOST}" ] || warn "Community Server gets a random JWT secret that ONLYOFFICE Docs at ${DOCUMENT_SERVER_HOST} does not know: pass the secret of those Docs with --jwtsecret, or --jwtenabled false when JWT is off there"
+        fi
     fi
     resume_xtrace
 }
 
-# Adds the JWT settings to ARGS of the calling function; without a secret JWT is off: add_jwt_settings [prefix of the variable names]
+# Adds the JWT settings to ARGS of the calling function: add_jwt_settings [prefix of the variable names]
 add_jwt_settings() {
     local PREFIX="${1:-}"
-    if [ -n "${JWT_SECRET}" ]; then
-        ARGS+=(-e "${PREFIX}JWT_ENABLED=${JWT_ENABLED}" -e "${PREFIX}JWT_HEADER=${JWT_HEADER}" -e "${PREFIX}JWT_SECRET=${JWT_SECRET}")
-    else
-        ARGS+=(-e "${PREFIX}JWT_ENABLED=false")
-    fi
+    ARGS+=(-e "${PREFIX}JWT_ENABLED=${JWT_ENABLED}" -e "${PREFIX}JWT_HEADER=${JWT_HEADER}" -e "${PREFIX}JWT_SECRET=${JWT_SECRET}")
 }
 
 print_jwt_message() {
@@ -42,6 +42,24 @@ print_jwt_message() {
     DOCUMENT_SERVER_ID=$(get_container_id "${DOCUMENT_CONTAINER_NAME}")
     [ -n "${JWT_MESSAGE:-}" ] && [ -n "${DOCUMENT_SERVER_ID}" ] || return 0
     printf '\n%s Run the command "docker exec %s sudo documentserver-jwt-status.sh" to get information about JWT.\n' "${JWT_MESSAGE}" "${DOCUMENT_SERVER_ID::12}"
+    [ -z "${PUBLISHED_DOCS_PORT}" ] || echo "Pass this secret with --jwtsecret to the installation of Community Server that uses these Docs."
+}
+
+# An update keeps the ports that earlier releases opened without a word about the danger
+warn_about_open_servers() {
+    warn_about_open_port "${ELASTICSEARCH_CONTAINER_NAME}" 9200 "Elasticsearch has no password"
+    [ "${MYSQL_ROOT_PASSWORD}" != "${MYSQL_ROOT_DEFAULT_PASSWORD}" ] || warn_about_open_port "${MYSQL_CONTAINER_NAME}" 3306 "MySQL has the default password"
+    [ "${JWT_ENABLED}" = "true" ] || warn_about_open_port "${DOCUMENT_CONTAINER_NAME}" 80 "ONLYOFFICE Docs has JWT turned off"
+}
+
+# warn_about_open_port <container> <port> <what makes it dangerous>
+warn_about_open_port() {
+    local PUBLISHED_PORT
+    PUBLISHED_PORT=$(get_published_port "$1" "$2")
+    case "${PUBLISHED_PORT}" in
+        "" | 127.* | "[::1]":* ) ;;
+        * ) warn "$3 and is open to other hosts on port ${PUBLISHED_PORT}. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld" ;;
+    esac
 }
 
 # Community Server and Control Panel need the same key; only a new portal gets a generated one
@@ -75,6 +93,12 @@ restore_settings() {
     restore_setting MYSQL_ROOT_USER "${MAIL_CONTAINER_NAME}" MYSQL_ROOT_USER
     restore_setting MYSQL_ROOT_PASSWORD "${MAIL_CONTAINER_NAME}" MYSQL_ROOT_PASSWD
     restore_setting MYSQL_MAIL_DATABASE "${MAIL_CONTAINER_NAME}" MYSQL_SERVER_DB_NAME
+
+    if [ -z "${USE_AS_EXTERNAL_SERVER}" ]; then
+        PUBLISHED_DOCS_PORT=$(get_published_port "${DOCUMENT_CONTAINER_NAME}" 80)
+        PUBLISHED_DOCS_HTTPS_PORT=$(get_published_port "${DOCUMENT_CONTAINER_NAME}" 443)
+        PUBLISHED_MAIL_API_PORT=$(get_published_port "${MAIL_CONTAINER_NAME}" 8081)
+    fi
 
     # These hold only external hosts
     [ "${MYSQL_HOST}" != "${MYSQL_CONTAINER_NAME}" ] || MYSQL_HOST=""

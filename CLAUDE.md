@@ -126,6 +126,8 @@ Supported OS: RHEL 9, CentOS 9 Stream/10, Debian 12/13, Ubuntu 22.04/24.04/26.04
 - Hardware checks: 4 CPU cores, 8GB RAM, 40GB disk, 6GB swap minimum
 - Three editions: Workspace, Workspace Enterprise, Groups
 - JWT auto-generation if secret not provided
+- Random MySQL passwords for a new database only: `set_mysql_passwords` in `install-Docker/mysql.sh`, `find_mysql_root_password` and `set_mysql_root_password` in `install-RedHat/install-app.sh`; Control Panel has the default password of `mail_admin` built in, so that one stays unless MySQL is open to other hosts
+- `--useasexternalserver true` opens Elasticsearch, which has no password, only together with `--installelasticsearch true`
 - Supports external MySQL, Elasticsearch, Document Server, Mail Server
 
 ## Review Focus

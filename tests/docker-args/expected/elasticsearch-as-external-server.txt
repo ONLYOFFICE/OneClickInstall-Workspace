@@ -1,0 +1,78 @@
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -es true -ies true -ics false -ids false -ims false -icp false
+docker network create \
+    --driver bridge \
+    onlyoffice
+docker pull onlyoffice/elasticsearch:7.16.3
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-elasticsearch \
+    -e discovery.type=single-node \
+    -e bootstrap.memory_lock=true \
+    -e ingest.geoip.downloader.enabled=false \
+    -e ES_JAVA_OPTS=-Xms4g -Xmx4g -Dlog4j2.formatMsgNoLookups=true -XX:-UseContainerSupport \
+    -e JDK_JAVA_OPTIONS=-XX:-UseContainerSupport \
+    -e indices.fielddata.cache.size=30% \
+    -e indices.memory.index_buffer_size=30% \
+    --ulimit nofile=65535:65535 \
+    --ulimit memlock=-1:-1 \
+    -p 9200:9200 \
+    -v /app/onlyoffice/elasticsearch/data:/usr/share/elasticsearch/data \
+    onlyoffice/elasticsearch:7.16.3
+Warning: Elasticsearch has no password and is open to other hosts on port 9200. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
+exit code: 0
+
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -esv 7.17.0 -ics false -ids false -ims false -icp false
+docker pull onlyoffice/elasticsearch:7.17.0
+docker stop onlyoffice-elasticsearch
+docker rm \
+    -f onlyoffice-elasticsearch
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-elasticsearch \
+    -e discovery.type=single-node \
+    -e bootstrap.memory_lock=true \
+    -e ingest.geoip.downloader.enabled=false \
+    -e ES_JAVA_OPTS=-Xms4g -Xmx4g -Dlog4j2.formatMsgNoLookups=true -XX:-UseContainerSupport \
+    -e JDK_JAVA_OPTIONS=-XX:-UseContainerSupport \
+    -e indices.fielddata.cache.size=30% \
+    -e indices.memory.index_buffer_size=30% \
+    --ulimit nofile=65535:65535 \
+    --ulimit memlock=-1:-1 \
+    -p 9200:9200 \
+    -v /app/onlyoffice/elasticsearch/data:/usr/share/elasticsearch/data \
+    onlyoffice/elasticsearch:7.17.0
+Warning: Elasticsearch has no password and is open to other hosts on port 9200. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
+exit code: 0
+
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -es false -ics false -ids false -ims false -icp false
+docker stop onlyoffice-elasticsearch
+docker rm \
+    -f onlyoffice-elasticsearch
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-elasticsearch \
+    -e discovery.type=single-node \
+    -e bootstrap.memory_lock=true \
+    -e ingest.geoip.downloader.enabled=false \
+    -e ES_JAVA_OPTS=-Xms4g -Xmx4g -Dlog4j2.formatMsgNoLookups=true -XX:-UseContainerSupport \
+    -e JDK_JAVA_OPTIONS=-XX:-UseContainerSupport \
+    -e indices.fielddata.cache.size=30% \
+    -e indices.memory.index_buffer_size=30% \
+    --ulimit nofile=65535:65535 \
+    --ulimit memlock=-1:-1 \
+    -v /app/onlyoffice/elasticsearch/data:/usr/share/elasticsearch/data \
+    onlyoffice/elasticsearch:7.16.3
+exit code: 0
+

@@ -87,7 +87,8 @@ remove_document_server() {
 run_document_server() {
     # On a stop the container saves the open documents first; Docker kills it after 10 s by default
     local DATA_DIR="${BASE_DIR}/DocumentServer" ARGS=(--stop-timeout 60)
-    [ "${USE_AS_EXTERNAL_SERVER}" != "true" ] || ARGS+=(-p 80:80 -p "${HTTPS_PORT}:443")
+    [ -z "${PUBLISHED_DOCS_PORT}" ] || ARGS+=(-p "${PUBLISHED_DOCS_PORT}:80")
+    [ -z "${PUBLISHED_DOCS_HTTPS_PORT}" ] || ARGS+=(-p "${PUBLISHED_DOCS_HTTPS_PORT}:443")
     add_jwt_settings
     ARGS+=(-v "${DATA_DIR}/data:/var/www/${PRODUCT}/Data"
            -v "${DATA_DIR}/logs:/var/log/${PRODUCT}"

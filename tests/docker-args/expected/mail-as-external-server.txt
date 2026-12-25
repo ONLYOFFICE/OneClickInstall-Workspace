@@ -16,7 +16,7 @@ docker run \
     -v /app/onlyoffice/mysql/data:/var/lib/mysql \
     -v /app/onlyoffice/mysql/initdb:/docker-entrypoint-initdb.d \
     -v /app/onlyoffice/mysql/logs:/var/log/mysql \
-    -e MYSQL_ROOT_PASSWORD=my-secret-pw \
+    -e MYSQL_ROOT_PASSWORD=<random 1, 32 characters> \
     -e MYSQL_DATABASE=onlyoffice \
     mysql:8.4.0
 docker run \
@@ -40,12 +40,58 @@ docker run \
     -e MYSQL_SERVER=onlyoffice-mysql-server \
     -e MYSQL_SERVER_PORT=3306 \
     -e MYSQL_ROOT_USER=root \
-    -e MYSQL_ROOT_PASSWD=my-secret-pw \
+    -e MYSQL_ROOT_PASSWD=<random 1, 32 characters> \
     -e MYSQL_SERVER_DB_NAME=onlyoffice_mailserver \
     -v /app/onlyoffice/MailServer/data:/var/vmail \
     -v /app/onlyoffice/MailServer/data/certs:/etc/pki/tls/mailserver \
     -v /app/onlyoffice/MailServer/logs:/var/log \
     -h example.com \
     onlyoffice/mailserver:1.6.76
+exit code: 0
+
+setup.sql: CREATE USER 'onlyoffice_user'@'%' IDENTIFIED WITH mysql_native_password BY '<random 2, 32 characters>';
+setup.sql: CREATE USER 'mail_admin'@'%' IDENTIFIED WITH mysql_native_password BY '<random 3, 32 characters>';
+setup.sql: ALTER USER 'root'@'%' IDENTIFIED WITH mysql_native_password BY '<random 1, 32 characters>';
+setup.sql: ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY '<random 1, 32 characters>';
+setup.sql: GRANT ALL PRIVILEGES ON *.* TO 'root'@'%';
+setup.sql: GRANT ALL PRIVILEGES ON *.* TO 'onlyoffice_user'@'%';
+setup.sql: GRANT ALL PRIVILEGES ON `onlyoffice_mailserver`.* TO 'mail_admin'@'%';
+setup.sql: FLUSH PRIVILEGES;
+
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -mv 1.6.77 -ics false -ids false -icp false -ies false
+docker pull onlyoffice/mailserver:1.6.77
+docker restart id-onlyoffice-mysql-server
+docker exec onlyoffice-mail-server service mysqld stop
+docker stop onlyoffice-mail-server
+docker rm \
+    -f onlyoffice-mail-server
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-mail-server \
+    --init \
+    --privileged \
+    -p 25:25 \
+    -p 143:143 \
+    -p 587:587 \
+    -p 465:465 \
+    -p 993:993 \
+    -p 995:995 \
+    -p 4190:4190 \
+    -p 8081:8081 \
+    --add-host=example.com:192.0.2.10 \
+    -e MYSQL_SERVER=onlyoffice-mysql-server \
+    -e MYSQL_SERVER_PORT=3306 \
+    -e MYSQL_ROOT_USER=root \
+    -e MYSQL_ROOT_PASSWD=<random 1, 32 characters> \
+    -e MYSQL_SERVER_DB_NAME=onlyoffice_mailserver \
+    -v /app/onlyoffice/MailServer/data:/var/vmail \
+    -v /app/onlyoffice/MailServer/data/certs:/etc/pki/tls/mailserver \
+    -v /app/onlyoffice/MailServer/logs:/var/log \
+    -h example.com \
+    onlyoffice/mailserver:1.6.77
 exit code: 0
 

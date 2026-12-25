@@ -125,9 +125,8 @@ run_mail_server() {
     for MAIL_PORT in "${MAIL_PORTS[@]}"; do
         ARGS+=(-p "${MAIL_PORT}:${MAIL_PORT}")
     done
-    if [ "${USE_AS_EXTERNAL_SERVER}" = "true" ]; then
-        ARGS+=(-p 8081:8081)
-        [ "${MYSQL_SERVER}" = "${MYSQL_CONTAINER_NAME}" ] || ARGS+=(-p 3306:3306)
+    if [ -n "${PUBLISHED_MAIL_API_PORT}" ]; then
+        ARGS+=(-p "${PUBLISHED_MAIL_API_PORT}:8081")
         for HOST_IP in $(hostname -i | grep -oE '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b'); do
             ARGS+=(--add-host="${MAIL_DOMAIN_NAME}:${HOST_IP}")
         done

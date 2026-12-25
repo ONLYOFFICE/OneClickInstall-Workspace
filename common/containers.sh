@@ -60,6 +60,18 @@ get_container_image() {
     docker inspect --type=container --format='{{.Config.Image}}' "$1" 2>/dev/null
 }
 
+# Prints where a container publishes its port, as docker run -p takes it, or nothing when the port is closed; of several addresses it knows the first one: get_published_port <container> <port>
+get_published_port() {
+    local BINDINGS HOST_IP PATTERN="\"$2/tcp\":\\[\\{\"HostIp\":\"([^\"]*)\",\"HostPort\":\"([0-9-]*)\""
+    # The settings of a stopped container have them too, docker port does not answer for one
+    BINDINGS=$(docker inspect --type=container --format='{{json .HostConfig.PortBindings}}' "$1" 2>/dev/null)
+    [[ "${BINDINGS}" =~ ${PATTERN} ]] || return 0
+    HOST_IP="${BASH_REMATCH[1]}"
+    [[ "${HOST_IP}" != *:* ]] || HOST_IP="[${HOST_IP}]"
+    # Docker chooses a free port for an empty one and for 0
+    echo "${HOST_IP:+${HOST_IP}:}${BASH_REMATCH[2]:-0}"
+}
+
 # Sets a variable to a setting of a container, when the container has it: restore_setting <variable> <container> <environment variable>
 restore_setting() {
     local SETTING

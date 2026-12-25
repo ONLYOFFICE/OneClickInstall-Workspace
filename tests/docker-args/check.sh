@@ -92,7 +92,7 @@ normalize () {
     while IFS= read -r SECRET; do
         NUMBER=$((NUMBER + 1))
         sed -i "s/$SECRET/<random $NUMBER, ${#SECRET} characters>/g" "$ACTUAL"
-    done < <(grep -oE '(JWT_SECRET|MACHINEKEY)=[A-Za-z0-9]{12,}\b' "$ACTUAL" | awk -F= '!seen[$2]++ {print $2}')
+    done < <(grep -oE "(JWT_SECRET|MACHINEKEY|PASS|PASSWD|PASSWORD)=[A-Za-z0-9]{12,}\b|BY '[A-Za-z0-9]{12,}'" "$ACTUAL" | sed -E "s/^(.*=|BY ')//; s/'$//" | awk '!seen[$0]++')
 }
 
 finish_scenario () {

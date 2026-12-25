@@ -89,7 +89,8 @@ inspect_container () {
         *.HostConfig.Binds*) cat "$CONTAINER/binds"; echo ;;
         *.Config.Volumes*) image_volumes "$(cat "$CONTAINER/image")"; echo ;;
         *.Config.Env*) cat "$CONTAINER/env"; echo ;;
-        *.HostConfig.PortBindings*) sed -E 's/^(.*):([^:]*)$/"\2\/tcp":[{"HostPort":"\1"}]/' "$CONTAINER/ports" | paste -sd , - ;;
+        # The lines are [address:]<host port>:<container port>, an IPv6 address is in brackets
+        *.HostConfig.PortBindings*) echo "{$(sed -E 's/^(\[?([^]]*)\]?:)?([0-9]+):([0-9]+)$/"\4\/tcp":[{"HostIp":"\2","HostPort":"\3"}]/' "$CONTAINER/ports" | paste -sd , -)}" ;;
         *.Image*) echo "sha256:$(cat "$CONTAINER/image")" ;;
         *.Id*) echo "id-${CONTAINER##*/}" ;;
         *) unexpected_call "$2" ;;

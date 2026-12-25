@@ -113,26 +113,28 @@ sudo bash workspace-install.sh --help
 | `--installmailserver`      | `true` \| `false` \| `pull`  | `true`                         | Install/skip/pull Mail  |
 | `--installelasticsearch`   | `true` \| `false` \| `pull`  | `true`                         | Install/skip/pull ES    |
 | `--installcontrolpanel`    | `true` \| `false` \| `pull`  | `true`                         | Install/skip/pull CP    |
-| `--useasexternalserver`    | `true` \| `false`            | `false`                        | Expose services         |
+| `--useasexternalserver`    | `true` \| `false`            | `false`                        | Open the ports of Docs, Mail Server and its database to other hosts; those of Elasticsearch, which has no password, only with `--installelasticsearch true`. An update keeps the open ports, `false` closes those of the containers that it replaces |
 | `--partnerdatafile`        | `<FILE>`                     | -                              | Partner data path       |
 | `--noninteractive`         | `true` \| `false`            | `false`                        | Never ask questions (hardware check fails, Mail Server needs `--maildomain`) |
 | `--communityport`          | `<PORT>`                     | `80`                           | HTTP port for CS        |
 | `--mysqlhost`              | `<HOST>`                     | -                              | MySQL host              |
 | `--mysqlport`              | `<PORT>`                     | `3306`                         | MySQL port              |
 | `--mysqlrootuser`          | `<USER>`                     | `root`                         | MySQL root user         |
-| `--mysqlrootpassword`      | `<PASSWORD>`                 | `my-secret-pw`                 | MySQL root password     |
+| `--mysqlrootpassword`      | `<PASSWORD>`                 | *(auto-generate)*              | MySQL root password     |
 | `--mysqldatabase`          | `<DB>`                       | `onlyoffice`                   | CS database name        |
 | `--mysqluser`              | `<USER>`                     | `onlyoffice_user`              | CS database user        |
-| `--mysqlpassword`          | `<PASSWORD>`                 | `onlyoffice_pass`              | CS user password        |
+| `--mysqlpassword`          | `<PASSWORD>`                 | *(auto-generate)*              | CS user password        |
 | `--mysqlmaildatabase`      | `<DB>`                       | `onlyoffice_mailserver`        | Mail DB name            |
 | `--mysqlmailuser`          | `<USER>`                     | `mail_admin`                   | Mail DB user            |
-| `--mysqlmailpassword`      | `<PASSWORD>`                 | `Isadmin123`                   | Mail DB password        |
+| `--mysqlmailpassword`      | `<PASSWORD>`                 | `Isadmin123`                   | Mail DB password; auto-generated when the new database is open to other hosts |
 | `--skipversioncheck`       | `true` \| `false`            | `false`                        | Skip version check      |
 | `--skipdomaincheck`        | `true` \| `false`            | `false`                        | Skip domain check       |
 | `--machinekey`             | `<KEY>`                      | *(auto-generate)*              | machinekey setting      |
 | `--jwtenabled`             | `true` \| `false`            | `true`                         | Enable JWT              |
 | `--jwtheader`              | `<HEADER>`                   | `AuthorizationJwt`             | JWT header              |
 | `--jwtsecret`              | `<SECRET>`                   | *(auto-generate)*              | JWT secret key          |
+
+The generated MySQL passwords are saved in `/app/onlyoffice/mysql/initdb/setup.sql`, which only root can read. An update keeps the passwords of the installed database.
 
 The Docker installer downloads its parts. To install from image archives on a server without network, copy the whole repository there and add `--localscripts true`.
 
@@ -142,6 +144,8 @@ The Docker installer downloads its parts. To install from image archives on a se
 | Flag             | Value placeholder | Default value  | Description       |
 |------------------|-------------------|----------------|-------------------|
 | `--localscripts` | `true` \| `false` | `false`        | Run local scripts |
+
+The RPM installer also generates the MySQL root password and saves it in `/etc/onlyoffice/communityserver/.private/mysql-root-password`.
 
 ## 💡 Examples
 
@@ -172,6 +176,14 @@ sudo bash workspace-install.sh \
   --installcontrolpanel false \
   --installmailserver false \
   --useasexternalserver true
+```
+Then read the JWT secret of these Docs and install the other components on another server with it:
+```bash
+sudo docker exec onlyoffice-document-server sudo documentserver-jwt-status.sh
+sudo bash workspace-install.sh \
+  --installdocs false \
+  --documentserverip 192.168.3.202 \
+  --jwtsecret SECRET
 ```
 
 5. Update Community Server to specific version

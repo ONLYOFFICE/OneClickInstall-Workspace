@@ -1,0 +1,103 @@
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -es true -ies true -je false -mysqlrp my-secret-pw -md example.com -ics false -icp false
+docker network create \
+    --driver bridge \
+    onlyoffice
+docker pull mysql:8.4.0
+docker pull onlyoffice/elasticsearch:7.16.3
+docker pull onlyoffice/documentserver-ee:10.0.5
+docker pull onlyoffice/mailserver:1.6.76
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-mysql-server \
+    -p 3306:3306 \
+    -v /app/onlyoffice/mysql/conf.d:/etc/mysql/conf.d \
+    -v /app/onlyoffice/mysql/data:/var/lib/mysql \
+    -v /app/onlyoffice/mysql/initdb:/docker-entrypoint-initdb.d \
+    -v /app/onlyoffice/mysql/logs:/var/log/mysql \
+    -e MYSQL_ROOT_PASSWORD=my-secret-pw \
+    -e MYSQL_DATABASE=onlyoffice \
+    mysql:8.4.0
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-elasticsearch \
+    -e discovery.type=single-node \
+    -e bootstrap.memory_lock=true \
+    -e ingest.geoip.downloader.enabled=false \
+    -e ES_JAVA_OPTS=-Xms4g -Xmx4g -Dlog4j2.formatMsgNoLookups=true -XX:-UseContainerSupport \
+    -e JDK_JAVA_OPTIONS=-XX:-UseContainerSupport \
+    -e indices.fielddata.cache.size=30% \
+    -e indices.memory.index_buffer_size=30% \
+    --ulimit nofile=65535:65535 \
+    --ulimit memlock=-1:-1 \
+    -p 9200:9200 \
+    -v /app/onlyoffice/elasticsearch/data:/usr/share/elasticsearch/data \
+    onlyoffice/elasticsearch:7.16.3
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-document-server \
+    --stop-timeout 60 \
+    -p 80:80 \
+    -p 443:443 \
+    -e JWT_ENABLED=false \
+    -e JWT_HEADER=AuthorizationJwt \
+    -e JWT_SECRET=<random 1, 32 characters> \
+    -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/Data \
+    -v /app/onlyoffice/DocumentServer/logs:/var/log/onlyoffice \
+    -v /app/onlyoffice/DocumentServer/fonts:/usr/share/fonts/truetype/custom \
+    -v /app/onlyoffice/DocumentServer/forgotten:/var/lib/onlyoffice/documentserver/App_Data/cache/files/forgotten \
+    onlyoffice/documentserver-ee:10.0.5
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-mail-server \
+    --init \
+    --privileged \
+    -p 25:25 \
+    -p 143:143 \
+    -p 587:587 \
+    -p 465:465 \
+    -p 993:993 \
+    -p 995:995 \
+    -p 4190:4190 \
+    -p 8081:8081 \
+    --add-host=example.com:192.0.2.10 \
+    -e MYSQL_SERVER=onlyoffice-mysql-server \
+    -e MYSQL_SERVER_PORT=3306 \
+    -e MYSQL_ROOT_USER=root \
+    -e MYSQL_ROOT_PASSWD=my-secret-pw \
+    -e MYSQL_SERVER_DB_NAME=onlyoffice_mailserver \
+    -v /app/onlyoffice/MailServer/data:/var/vmail \
+    -v /app/onlyoffice/MailServer/data/certs:/etc/pki/tls/mailserver \
+    -v /app/onlyoffice/MailServer/logs:/var/log \
+    -h example.com \
+    onlyoffice/mailserver:1.6.76
+Warning: Elasticsearch has no password and is open to other hosts on port 9200. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
+Warning: MySQL has the default password and is open to other hosts on port 3306. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
+Warning: ONLYOFFICE Docs has JWT turned off and is open to other hosts on port 80. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
+exit code: 0
+
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -ics false -icp false
+docker restart id-onlyoffice-mysql-server
+docker start id-onlyoffice-elasticsearch
+docker start id-onlyoffice-document-server
+docker start id-onlyoffice-mail-server
+Warning: Elasticsearch has no password and is open to other hosts on port 9200. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
+Warning: MySQL has the default password and is open to other hosts on port 3306. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
+Warning: ONLYOFFICE Docs has JWT turned off and is open to other hosts on port 80. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
+exit code: 0
+

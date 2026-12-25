@@ -237,10 +237,7 @@ add_mono_repos
 add_nginx_repo
 add_nodejs_repo
 
-# install-app.sh sets the root password of a new MySQL
-if ! package_installed mysql-community-server; then
-    MYSQL_FIRST_TIME_INSTALL="true"
-elif [ "$UPDATE" = "true" ]; then
+if [ "$UPDATE" = "true" ] && package_installed mysql-community-server; then
     rpm --import https://repo.mysql.com/RPM-GPG-KEY-mysql-2022
 fi
 

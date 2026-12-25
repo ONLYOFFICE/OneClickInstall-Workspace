@@ -42,6 +42,9 @@ docker run \
     -e ELASTICSEARCH_SERVER_HTTPPORT=9201 \
     -e MAIL_SERVER_API_HOST=mail.example.com \
     -e MAIL_SERVER_DB_HOST=maildb.example.com \
+    -e MAIL_SERVER_DB_NAME=onlyoffice_mailserver \
+    -e MAIL_SERVER_DB_USER=mail_admin \
+    -e MAIL_SERVER_DB_PASS=Isadmin123 \
     -e MAIL_IMAPSYNC_START_DATE=2026-01-01T00:00:00 \
     -e DOCUMENT_SERVER_HOST=docs.example.com \
     -e DOCUMENT_SERVER_JWT_ENABLED=true \
@@ -60,5 +63,7 @@ docker exec \
     -d onlyoffice-community-server \
     bash \
     -c [ -d /var/www/onlyoffice/Data/partnerdata ] && cp /var/www/onlyoffice/Data/partnerdata/* /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/onlyoffice/Data/partnerdata
+Warning: Community Server gets a random JWT secret that ONLYOFFICE Docs at docs.example.com does not know: pass the secret of those Docs with --jwtsecret, or --jwtenabled false when JWT is off there
+Warning: Community Server connects to the database of Mail Server at maildb.example.com with the default password. If the installation there has generated another one, pass it with --mysqlmailpassword
 exit code: 0
 

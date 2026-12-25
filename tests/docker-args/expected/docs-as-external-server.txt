@@ -1,8 +1,27 @@
-$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -es true -ics false -ims false -icp false -ies false
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -es true -ics false -ims false -icp false
 docker network create \
     --driver bridge \
     onlyoffice
+docker pull onlyoffice/elasticsearch:7.16.3
 docker pull onlyoffice/documentserver-ee:10.0.5
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-elasticsearch \
+    -e discovery.type=single-node \
+    -e bootstrap.memory_lock=true \
+    -e ingest.geoip.downloader.enabled=false \
+    -e ES_JAVA_OPTS=-Xms4g -Xmx4g -Dlog4j2.formatMsgNoLookups=true -XX:-UseContainerSupport \
+    -e JDK_JAVA_OPTIONS=-XX:-UseContainerSupport \
+    -e indices.fielddata.cache.size=30% \
+    -e indices.memory.index_buffer_size=30% \
+    --ulimit nofile=65535:65535 \
+    --ulimit memlock=-1:-1 \
+    -v /app/onlyoffice/elasticsearch/data:/usr/share/elasticsearch/data \
+    onlyoffice/elasticsearch:7.16.3
 docker run \
     --net onlyoffice \
     -i \
@@ -13,11 +32,61 @@ docker run \
     --stop-timeout 60 \
     -p 80:80 \
     -p 443:443 \
-    -e JWT_ENABLED=false \
+    -e JWT_ENABLED=true \
+    -e JWT_HEADER=AuthorizationJwt \
+    -e JWT_SECRET=<random 1, 32 characters> \
     -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/Data \
     -v /app/onlyoffice/DocumentServer/logs:/var/log/onlyoffice \
     -v /app/onlyoffice/DocumentServer/fonts:/usr/share/fonts/truetype/custom \
     -v /app/onlyoffice/DocumentServer/forgotten:/var/lib/onlyoffice/documentserver/App_Data/cache/files/forgotten \
     onlyoffice/documentserver-ee:10.0.5
+exit code: 0
+
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -dv 10.0.6 -esv 7.17.0 -ics false -ims false -icp false
+docker pull onlyoffice/elasticsearch:7.17.0
+docker pull onlyoffice/documentserver-ee:10.0.6
+docker stop onlyoffice-elasticsearch
+docker rm \
+    -f onlyoffice-elasticsearch
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-elasticsearch \
+    -e discovery.type=single-node \
+    -e bootstrap.memory_lock=true \
+    -e ingest.geoip.downloader.enabled=false \
+    -e ES_JAVA_OPTS=-Xms4g -Xmx4g -Dlog4j2.formatMsgNoLookups=true -XX:-UseContainerSupport \
+    -e JDK_JAVA_OPTIONS=-XX:-UseContainerSupport \
+    -e indices.fielddata.cache.size=30% \
+    -e indices.memory.index_buffer_size=30% \
+    --ulimit nofile=65535:65535 \
+    --ulimit memlock=-1:-1 \
+    -v /app/onlyoffice/elasticsearch/data:/usr/share/elasticsearch/data \
+    onlyoffice/elasticsearch:7.17.0
+docker exec onlyoffice-document-server bash /usr/bin/documentserver-prepare4shutdown.sh
+docker stop onlyoffice-document-server
+docker rm \
+    -f onlyoffice-document-server
+docker run \
+    --net onlyoffice \
+    -i \
+    -t \
+    -d \
+    --restart=always \
+    --name onlyoffice-document-server \
+    --stop-timeout 60 \
+    -p 80:80 \
+    -p 443:443 \
+    -e JWT_ENABLED=true \
+    -e JWT_HEADER=AuthorizationJwt \
+    -e JWT_SECRET=<random 1, 32 characters> \
+    -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/Data \
+    -v /app/onlyoffice/DocumentServer/logs:/var/log/onlyoffice \
+    -v /app/onlyoffice/DocumentServer/fonts:/usr/share/fonts/truetype/custom \
+    -v /app/onlyoffice/DocumentServer/forgotten:/var/lib/onlyoffice/documentserver/App_Data/cache/files/forgotten \
+    onlyoffice/documentserver-ee:10.0.6
 exit code: 0
 

@@ -2,6 +2,51 @@
 
 # The database container: MySQL of Community Server and Mail Server
 
+# The image runs this file when it creates the database
+MYSQL_USERS_FILE="${BASE_DIR}/mysql/initdb/setup.sql"
+MYSQL_USERS_CREATED="false"
+
+# Prints the password that the database was created with: get_saved_password <user>
+get_saved_password() {
+    sed -nE "s/^(CREATE|ALTER) USER '$1'@.* BY '(.*)';\$/\2/p" "${MYSQL_USERS_FILE}" 2>/dev/null | head -n 1
+}
+
+# On an update restore_settings has already taken the passwords of the installed containers; otherwise the command line wins, then come these containers and the saved passwords. Only a new database gets random ones, an older one without them has the former defaults
+set_mysql_passwords() {
+    pause_xtrace
+    inherit_setting MYSQL_ROOT_PASSWORD "${COMMUNITY_CONTAINER_NAME}" MYSQL_SERVER_ROOT_PASSWORD
+    inherit_setting MYSQL_ROOT_PASSWORD "${MAIL_CONTAINER_NAME}" MYSQL_ROOT_PASSWD
+    inherit_setting MYSQL_ROOT_PASSWORD "${MYSQL_CONTAINER_NAME}" MYSQL_ROOT_PASSWORD
+    inherit_setting MYSQL_PASSWORD "${COMMUNITY_CONTAINER_NAME}" MYSQL_SERVER_PASS
+    MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-$(get_saved_password root)}"
+    MYSQL_PASSWORD="${MYSQL_PASSWORD:-$(get_saved_password "${MYSQL_USER}")}"
+    # The installed Community Server knows the password of a Mail Server on another host
+    [ -z "${MAIL_SERVER_API_HOST}" ] || inherit_setting MYSQL_MAIL_ROOT_PASSWORD "${COMMUNITY_CONTAINER_NAME}" MAIL_SERVER_DB_PASS
+    MYSQL_MAIL_ROOT_PASSWORD="${MYSQL_MAIL_ROOT_PASSWORD:-$(get_saved_password "${MYSQL_MAIL_USER}")}"
+
+    if [ -z "${MYSQL_HOST}$(get_container_id "${MYSQL_CONTAINER_NAME}")" ] && [ ! -f "${MYSQL_USERS_FILE}" ] && [ -z "$(ls -A "${BASE_DIR}/mysql/data")" ]; then
+        MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-$(random_string 32)}"
+        MYSQL_PASSWORD="${MYSQL_PASSWORD:-$(random_string 32)}"
+        # Control Panel connects the Mail Server that it installs with the default password of this user, so that one changes only when the database is open to other hosts
+        ! mysql_is_published || MYSQL_MAIL_ROOT_PASSWORD="${MYSQL_MAIL_ROOT_PASSWORD:-$(random_string 32)}"
+    fi
+    MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-${MYSQL_ROOT_DEFAULT_PASSWORD}}"
+    MYSQL_PASSWORD="${MYSQL_PASSWORD:-${PRODUCT}_pass}"
+    MYSQL_MAIL_ROOT_PASSWORD="${MYSQL_MAIL_ROOT_PASSWORD:-${MYSQL_MAIL_DEFAULT_PASSWORD}}"
+    resume_xtrace
+}
+
+# Only a Community Server on another host needs the database of the Mail Server installed here
+mysql_is_published() {
+    [ -z "${MYSQL_HOST}" ] && [ -n "${PUBLISHED_MAIL_API_PORT}" ] && [ "${INSTALL_COMMUNITY_SERVER}" != "true" ]
+}
+
+print_mysql_message() {
+    [ "${MYSQL_USERS_CREATED}" = "true" ] || return 0
+    printf '\nThe MySQL users and their passwords are saved in %s\n' "${MYSQL_USERS_FILE}"
+    ! mysql_is_published || echo "Pass the password of ${MYSQL_MAIL_USER} with --mysqlmailpassword to the installation of Community Server that uses this Mail Server."
+}
+
 # An installed database keeps its version, another one may not read its files
 pull_mysql_server() {
     local VERSION_FILE="${BASE_DIR}/mysql/.private/${MYSQL_DATABASE}.version" INSTALLED_VERSION
@@ -25,12 +70,14 @@ check_mysql_server() {
 install_mysql_server() {
     local MYSQL_SERVER_ID
     MYSQL_SERVER_ID=$(get_container_id "${MYSQL_CONTAINER_NAME}")
+    [ -n "${MYSQL_SERVER_ID}" ] || write_mysql_users
+    # The MySQL user of the image has this ID; earlier installers let every user of the host read the passwords
+    [ ! -f "${MYSQL_USERS_FILE}" ] || { chown 999:999 "${MYSQL_USERS_FILE}" && chmod 600 "${MYSQL_USERS_FILE}"; }
     if [ -n "${MYSQL_SERVER_ID}" ]; then
         restart_mysql_server "${MYSQL_SERVER_ID}"
         return
     fi
     write_mysql_config
-    write_mysql_users
     [ -f "${BASE_DIR}/mysql/logs/error.log" ] || chown 999:999 "${BASE_DIR}/mysql/logs"
     if [ "${MOVE_COMMUNITY_SERVER_DATABASE}" = "true" ]; then
         echo "copying ${MYSQL_DATABASE} database mysql files"
@@ -77,25 +124,27 @@ CONFIG
     chmod 0644 "${CONFIG_FILE}"
 }
 
-# The image runs this file when it creates the database
 write_mysql_users() {
-    local USERS_FILE="${BASE_DIR}/mysql/initdb/setup.sql"
-    [ ! -f "${USERS_FILE}" ] || return 0
-    cat > "${USERS_FILE}" <<USERS
+    [ ! -f "${MYSQL_USERS_FILE}" ] || return 0
+    MYSQL_USERS_CREATED="true"
+    ( umask 077; cat > "${MYSQL_USERS_FILE}" ) <<USERS
 CREATE USER '${MYSQL_USER}'@'%' IDENTIFIED WITH mysql_native_password BY '${MYSQL_PASSWORD}';
 CREATE USER '${MYSQL_MAIL_USER}'@'%' IDENTIFIED WITH mysql_native_password BY '${MYSQL_MAIL_ROOT_PASSWORD}';
 ALTER USER 'root'@'%' IDENTIFIED WITH mysql_native_password BY '${MYSQL_ROOT_PASSWORD}';
 ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY '${MYSQL_ROOT_PASSWORD}';
 GRANT ALL PRIVILEGES ON *.* TO '${MYSQL_ROOT_USER}'@'%';
 GRANT ALL PRIVILEGES ON *.* TO '${MYSQL_USER}'@'%';
-GRANT ALL PRIVILEGES ON *.* TO '${MYSQL_MAIL_USER}'@'%';
+GRANT ALL PRIVILEGES ON \`${MYSQL_MAIL_DATABASE}\`.* TO '${MYSQL_MAIL_USER}'@'%';
 FLUSH PRIVILEGES;
 USERS
+    # Control Panel gives the default name to the database of the Mail Server that it installs
+    [ "${MYSQL_MAIL_DATABASE}" = "${PRODUCT}_mailserver" ] ||
+        echo "GRANT ALL PRIVILEGES ON \`${PRODUCT}_mailserver\`.* TO '${MYSQL_MAIL_USER}'@'%';" >> "${MYSQL_USERS_FILE}"
 }
 
 run_mysql_server() {
     local ARGS=(--name "${MYSQL_CONTAINER_NAME}")
-    [ "${USE_AS_EXTERNAL_SERVER}" != "true" ] || ARGS+=(-p 3306:3306)
+    ! mysql_is_published || ARGS+=(-p 3306:3306)
     ARGS+=(-v "${BASE_DIR}/mysql/conf.d:/etc/mysql/conf.d"
            -v "${BASE_DIR}/mysql/data:/var/lib/mysql"
            -v "${BASE_DIR}/mysql/initdb:/docker-entrypoint-initdb.d"
@@ -121,7 +170,7 @@ change_mysql_credentials() {
         sleep 5
     done
     docker exec "${MYSQL_CONTAINER_NAME}" mysqladmin password "${MYSQL_ROOT_PASSWORD}"
-    mysql_client < "${BASE_DIR}/mysql/initdb/setup.sql"
+    mysql_client < "${MYSQL_USERS_FILE}"
 }
 
 # Runs the client in the MySQL container as the root user: mysql_client [mysql argument]...

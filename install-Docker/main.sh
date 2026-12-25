@@ -31,11 +31,10 @@ check_ports() {
     fi
     if [ "${INSTALL_MAIL_SERVER}" = "true" ]; then
         PORTS+=("${MAIL_PORTS[@]}")
-        if [ "${USE_AS_EXTERNAL_SERVER}" = "true" ]; then
-            PORTS+=(8081)
-            [ -n "${MYSQL_HOST}" ] || PORTS+=(3306)
-        fi
+        [ "${USE_AS_EXTERNAL_SERVER}" != "true" ] || PORTS+=(8081)
+        ! mysql_is_published || PORTS+=(3306)
     fi
+    [ "${PUBLISH_ELASTICSEARCH}" != "true" ] || PORTS+=(9200)
     [ "${#PORTS[@]}" -eq 0 ] || check_free_ports "${PORTS[@]}"
 }
 
@@ -111,7 +110,9 @@ start_installation() {
     [ "${UPDATE}" != "true" ] || [ -n "$(get_container_id "${MAIL_CONTAINER_NAME}")" ] || INSTALL_MAIL_SERVER="false"
     set_up_components
 
+    warn_about_open_servers
     print_jwt_message
+    print_mysql_message
     [ "${START_FAILED}" != "true" ] || die "some ONLYOFFICE components failed to start, see the messages above"
     echo ""
     echo "Thank you for installing ONLYOFFICE."
