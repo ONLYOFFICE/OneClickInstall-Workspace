@@ -20,14 +20,14 @@ docker run \
     mysql:8.4.0
 docker pull onlyoffice/mailserver:1.6.76
 docker run \
-    --init \
     --net onlyoffice \
-    --privileged \
     -i \
     -t \
     -d \
     --restart=always \
     --name onlyoffice-mail-server \
+    --init \
+    --privileged \
     -p 25:25 \
     -p 143:143 \
     -p 587:587 \

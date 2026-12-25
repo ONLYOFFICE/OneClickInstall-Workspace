@@ -12,6 +12,11 @@ on:
     paths:
       - '.github/workflows/ci-docker-install.yml'
       - 'install.sh'
+      - 'install-Docker/**'
+      - 'common/containers.sh'
+      - 'common/docker.sh'
+      - 'common/lib.sh'
+      - 'common/swap.sh'
       - 'tests/smoke/**'
   workflow_dispatch:
 
@@ -50,27 +55,37 @@ jobs:
         env:
           SCENARIO: ${{ matrix.scenario }}
         run: |
-          installers=(install.sh)
+          installers=(.)
           if [ "$SCENARIO" = "Update" ]; then
-            curl -fsSL --retry 3 --max-time 60 -o published-install.sh https://download.onlyoffice.com/install/install.sh
-            installers+=(published-install.sh)
+            # The scripts of master are the published ones
+            mkdir published
+            git fetch --quiet --depth 1 origin master
+            git archive FETCH_HEAD | tar -x -C published
+            installers+=(published)
           fi
           # The installer refuses ports that are taken; name their owners when a runner image holds one
           sudo ss -Hltnp | awk '$4 ~ /:(80|443|5222|8443)$/' || true
           # GitHub's outbound-proxy holds 127.0.0.2:443 on some runners (actions/runner-images#15496), and install.sh has no option for the HTTPS port
+          [ -n "$(ss -Hltn 'sport = :443')" ] || exit 0
+          echo "::notice::Port 443 is taken on this runner, HTTPS is installed on port 8443"
           for installer in "${installers[@]}"; do
-            [ "$(grep -cE '"443"|-p 443:443' "$installer")" -eq 4 ] || { echo "::error::The port lines of ${installer} have changed, update the sed of this step"; exit 1; }
+            if [ -d "$installer/install-Docker" ]; then
+              sed -i 's/^HTTPS_PORT=443$/HTTPS_PORT=8443/' "$installer/install-Docker/args.sh"
+              grep -qx 'HTTPS_PORT=8443' "$installer/install-Docker/args.sh"
+            else
+              # The published install.sh is still one file, without install-Docker
+              sed -i 's/"443"/"8443"/; s/-p 443:443/-p 8443:443/' "$installer/install.sh"
+              [ "$(grep -cE '"8443"|-p 8443:443' "$installer/install.sh")" -eq 4 ]
+            fi || { echo "::error::The port lines of ${installer}/install.sh have changed, update the sed of this step"; exit 1; }
           done
-          if [ -n "$(ss -Hltn 'sport = :443')" ]; then
-            echo "::notice::Port 443 is taken on this runner, HTTPS is installed on port 8443"
-            sed -i 's/"443"/"8443"/; s/-p 443:443/-p 8443:443/' "${installers[@]}"
-          fi
 
       - name: Install the published version
         if: matrix.scenario == 'Update'
         run: |
+          # The published install.sh that is one file does not have to know --localscripts
+          [ ! -d published/install-Docker ] || local_scripts=(-ls true)
           # DOCKER_CONFIG holds the login of this runner, and the wizard of WORKSPACE needs no license file
-          sudo DOCKER_CONFIG="$HOME/.docker" bash -x published-install.sh -it WORKSPACE -skiphc true -ims false </dev/null
+          sudo DOCKER_CONFIG="$HOME/.docker" bash -x published/install.sh "${local_scripts[@]}" -it WORKSPACE -skiphc true -ims false </dev/null
 
           # The owner created here has to log in after the update
           password="Smoke-$(openssl rand -hex 12)"
@@ -89,12 +104,12 @@ jobs:
           UPDATE: ${{ matrix.scenario == 'Update' }}
         run: |
           if [ "$GITHUB_REF" = "refs/heads/master" ]; then
-            sudo bash -x install.sh -skiphc true -ims false </dev/null || exit $?
+            sudo bash -x install.sh -ls true -skiphc true -ims false </dev/null || exit $?
           else
             # The password reaches the installer in its environment, and the installer keeps the registry calls out of the trace
             IFS=':' read -r USERNAME OCI_REGISTRY_PASSWORD <<< "$(echo "$DOCKER_AUTH_KEY" | base64 -d)"
             export OCI_REGISTRY_PASSWORD
-            sudo --preserve-env=OCI_REGISTRY_PASSWORD bash -x install.sh -skiphc true -ims false -u "$UPDATE" -un "$USERNAME" \
+            sudo --preserve-env=OCI_REGISTRY_PASSWORD bash -x install.sh -ls true -skiphc true -ims false -u "$UPDATE" -un "$USERNAME" \
               -ci onlyoffice/4testing-communityserver -cpi onlyoffice/4testing-controlpanel -di onlyoffice/4testing-documentserver </dev/null || exit $?
           fi
           echo -n "Waiting for all containers to start..."

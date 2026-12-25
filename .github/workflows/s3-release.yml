@@ -49,8 +49,8 @@ jobs:
                    "$@"
              }
 
-             # The shared helpers go first, so that a new entry script never looks for a file that is not published yet
-             upload --include="common/*"
+             # The shared helpers and the parts of install.sh go first, so that a new entry script never looks for a file that is not published yet
+             upload --include="common/*" --include="install-Docker/*"
              upload \
                 --include="install-RedHat/*" \
                 --include="install-Debian/*" \

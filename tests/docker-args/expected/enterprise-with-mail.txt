@@ -55,14 +55,14 @@ docker run \
     onlyoffice/documentserver-ee:10.0.0
 docker pull onlyoffice/mailserver:1.6.75
 docker run \
-    --init \
     --net onlyoffice \
-    --privileged \
     -i \
     -t \
     -d \
     --restart=always \
     --name onlyoffice-mail-server \
+    --init \
+    --privileged \
     -p 25:25 \
     -p 143:143 \
     -p 587:587 \
@@ -97,18 +97,18 @@ docker run \
 docker pull onlyoffice/communityserver:12.8.0.1971
 docker run \
     --net onlyoffice \
-    -itd \
-    --privileged \
+    -i \
+    -t \
+    -d \
     --restart=always \
     --name onlyoffice-community-server \
     --stop-signal=SIGRTMIN+3 \
     --stop-timeout 60 \
+    --privileged \
     -p 80:80 \
     -p 443:443 \
     -p 5222:5222 \
     --cgroupns host \
-    -e MAIL_DOMAIN_NAME=example.com \
-    -e DOCUMENT_SERVER_PORT_80_TCP_ADDR=onlyoffice-document-server \
     -e MYSQL_SERVER_ROOT_PASSWORD=my-secret-pw \
     -e MYSQL_SERVER_DB_NAME=onlyoffice \
     -e MYSQL_SERVER_HOST=onlyoffice-mysql-server \
@@ -122,12 +122,14 @@ docker run \
     -e MAIL_SERVER_DB_PORT=3306 \
     -e MAIL_SERVER_DB_USER=root \
     -e MAIL_SERVER_DB_PASS=my-secret-pw \
+    -e MAIL_DOMAIN_NAME=example.com \
     -e MAIL_IMAPSYNC_START_DATE=2026-01-01T00:00:00 \
-    -e CONTROL_PANEL_PORT_80_TCP=80 \
-    -e CONTROL_PANEL_PORT_80_TCP_ADDR=onlyoffice-control-panel \
+    -e DOCUMENT_SERVER_PORT_80_TCP_ADDR=onlyoffice-document-server \
     -e DOCUMENT_SERVER_JWT_ENABLED=true \
     -e DOCUMENT_SERVER_JWT_HEADER=AuthorizationJwt \
     -e DOCUMENT_SERVER_JWT_SECRET=<random 1, 32 characters> \
+    -e CONTROL_PANEL_PORT_80_TCP=80 \
+    -e CONTROL_PANEL_PORT_80_TCP_ADDR=onlyoffice-control-panel \
     -e ONLYOFFICE_CORE_MACHINEKEY=<random 2, 12 characters> \
     -v /app/onlyoffice/CommunityServer/letsencrypt:/etc/letsencrypt \
     -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
@@ -182,21 +184,19 @@ docker exec \
     -u root \
     -pmy-secret-pw \
     -e show databases;
-docker exec id-onlyoffice-mail-server hostname \
-    -f
 docker exec onlyoffice-mail-server service mysqld stop
 docker stop onlyoffice-mail-server
 docker rm \
     -f onlyoffice-mail-server
 docker run \
-    --init \
     --net onlyoffice \
-    --privileged \
     -i \
     -t \
     -d \
     --restart=always \
     --name onlyoffice-mail-server \
+    --init \
+    --privileged \
     -p 25:25 \
     -p 143:143 \
     -p 587:587 \
@@ -243,18 +243,18 @@ docker rm \
     -f onlyoffice-community-server
 docker run \
     --net onlyoffice \
-    -itd \
-    --privileged \
+    -i \
+    -t \
+    -d \
     --restart=always \
     --name onlyoffice-community-server \
     --stop-signal=SIGRTMIN+3 \
     --stop-timeout 60 \
+    --privileged \
     -p 80:80 \
     -p 443:443 \
     -p 5222:5222 \
     --cgroupns host \
-    -e MAIL_DOMAIN_NAME=example.com \
-    -e DOCUMENT_SERVER_PORT_80_TCP_ADDR=onlyoffice-document-server \
     -e MYSQL_SERVER_ROOT_PASSWORD=my-secret-pw \
     -e MYSQL_SERVER_DB_NAME=onlyoffice \
     -e MYSQL_SERVER_HOST=onlyoffice-mysql-server \
@@ -268,12 +268,14 @@ docker run \
     -e MAIL_SERVER_DB_PORT=3306 \
     -e MAIL_SERVER_DB_USER=root \
     -e MAIL_SERVER_DB_PASS=my-secret-pw \
+    -e MAIL_DOMAIN_NAME=example.com \
     -e MAIL_IMAPSYNC_START_DATE=2026-01-01T00:00:00 \
-    -e CONTROL_PANEL_PORT_80_TCP=80 \
-    -e CONTROL_PANEL_PORT_80_TCP_ADDR=onlyoffice-control-panel \
+    -e DOCUMENT_SERVER_PORT_80_TCP_ADDR=onlyoffice-document-server \
     -e DOCUMENT_SERVER_JWT_ENABLED=true \
     -e DOCUMENT_SERVER_JWT_HEADER=AuthorizationJwt \
     -e DOCUMENT_SERVER_JWT_SECRET=<random 1, 32 characters> \
+    -e CONTROL_PANEL_PORT_80_TCP=80 \
+    -e CONTROL_PANEL_PORT_80_TCP_ADDR=onlyoffice-control-panel \
     -e ONLYOFFICE_CORE_MACHINEKEY=<random 2, 12 characters> \
     -v /app/onlyoffice/CommunityServer/letsencrypt:/etc/letsencrypt \
     -v /sys/fs/cgroup:/sys/fs/cgroup:rw \

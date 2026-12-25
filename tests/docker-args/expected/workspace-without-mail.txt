@@ -70,17 +70,18 @@ docker run \
 docker pull onlyoffice/communityserver:12.9.2.2000
 docker run \
     --net onlyoffice \
-    -itd \
-    --privileged \
+    -i \
+    -t \
+    -d \
     --restart=always \
     --name onlyoffice-community-server \
     --stop-signal=SIGRTMIN+3 \
     --stop-timeout 60 \
+    --privileged \
     -p 8080:80 \
     -p 443:443 \
     -p 5222:5222 \
     --cgroupns host \
-    -e DOCUMENT_SERVER_PORT_80_TCP_ADDR=onlyoffice-document-server \
     -e MYSQL_SERVER_ROOT_PASSWORD=my-secret-pw \
     -e MYSQL_SERVER_DB_NAME=onlyoffice \
     -e MYSQL_SERVER_HOST=onlyoffice-mysql-server \
@@ -89,11 +90,12 @@ docker run \
     -e ELASTICSEARCH_SERVER_HOST=onlyoffice-elasticsearch \
     -e ELASTICSEARCH_SERVER_HTTPPORT=9200 \
     -e MAIL_IMAPSYNC_START_DATE=2026-01-01T00:00:00 \
-    -e CONTROL_PANEL_PORT_80_TCP=80 \
-    -e CONTROL_PANEL_PORT_80_TCP_ADDR=onlyoffice-control-panel \
+    -e DOCUMENT_SERVER_PORT_80_TCP_ADDR=onlyoffice-document-server \
     -e DOCUMENT_SERVER_JWT_ENABLED=true \
     -e DOCUMENT_SERVER_JWT_HEADER=AuthorizationJwt \
     -e DOCUMENT_SERVER_JWT_SECRET=<random 1, 32 characters> \
+    -e CONTROL_PANEL_PORT_80_TCP=80 \
+    -e CONTROL_PANEL_PORT_80_TCP_ADDR=onlyoffice-control-panel \
     -e ONLYOFFICE_CORE_MACHINEKEY=<random 2, 12 characters> \
     -v /app/onlyoffice/CommunityServer/letsencrypt:/etc/letsencrypt \
     -v /sys/fs/cgroup:/sys/fs/cgroup:rw \

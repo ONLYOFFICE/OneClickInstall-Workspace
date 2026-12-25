@@ -42,10 +42,10 @@ log_change () {
 # The volumes that the real images declare
 image_volumes () {
     case "$1" in
-        *documentserver*) echo "/etc/letsencrypt;/usr/share/fonts/truetype/custom;/var/lib/onlyoffice;/var/log/onlyoffice;/var/www/onlyoffice/Data;" ;;
-        *communityserver*) echo "/etc/letsencrypt;/sys/fs/cgroup;/var/lib/mysql;/var/log/onlyoffice;/var/www/onlyoffice/Data;" ;;
-        *controlpanel*) echo "/var/log/onlyoffice;" ;;
-        *mailserver*) echo "/etc/pki/tls/mailserver;/var/lib/mysql;/var/log;/var/vmail;" ;;
+        *documentserver*) printf '%s\n' /etc/letsencrypt /usr/share/fonts/truetype/custom /var/lib/onlyoffice /var/log/onlyoffice /var/www/onlyoffice/Data ;;
+        *communityserver*) printf '%s\n' /etc/letsencrypt /sys/fs/cgroup /var/lib/mysql /var/log/onlyoffice /var/www/onlyoffice/Data ;;
+        *controlpanel*) echo "/var/log/onlyoffice" ;;
+        *mailserver*) printf '%s\n' /etc/pki/tls/mailserver /var/lib/mysql /var/log /var/vmail ;;
     esac
 }
 
@@ -84,9 +84,9 @@ inspect_container () {
     find_container "$1"
     case "$2" in
         *.Config.Image*) cat "$CONTAINER/image" ;;
-        *.HostConfig.Binds*) tr '\n' ';' < "$CONTAINER/binds"; echo ;;
+        *.Config.Hostname*) cat "$CONTAINER/hostname" ;;
+        *.HostConfig.Binds*) cat "$CONTAINER/binds" ;;
         *.Config.Volumes*) image_volumes "$(cat "$CONTAINER/image")" ;;
-        *"json .Config.Env"*) sed 's/.*/"&"/' "$CONTAINER/env" | paste -sd , - ;;
         *.Config.Env*) cat "$CONTAINER/env" ;;
         *.HostConfig.PortBindings*) sed -E 's/^(.*):([^:]*)$/"\2\/tcp":[{"HostPort":"\1"}]/' "$CONTAINER/ports" | paste -sd , - ;;
         *.Image*) echo "sha256:$(cat "$CONTAINER/image")" ;;
@@ -100,14 +100,13 @@ exec_in_container () {
     find_container "$1"
     shift
     case "$*" in
-        "hostname -f") cat "$CONTAINER/hostname" ;;
         "id -u ds") echo "109" ;;
         *"show databases;"*) printf 'mysql\nonlyoffice\nonlyoffice_mailserver\n' ;;
     esac
 }
 
 case "$1" in
-    run | exec | cp | start | restart | stop | rm | pull | load | login) log_change "$@" ;;
+    run | exec | start | restart | stop | rm | pull | load | login) log_change "$@" ;;
     network | volume)
         case "$2" in
             create | rm) log_change "$@" ;;
@@ -130,11 +129,8 @@ case "$1" in
         cat > /dev/null
         ;;
     ps)
-        # docker ps -aqf name=<a part of the name>
-        NAME_PART="${!#}"
-        for CONTAINER in "$STATE"/containers/*"${NAME_PART#name=}"*; do
-            [ ! -d "$CONTAINER" ] || echo "id-${CONTAINER##*/}"
-        done
+        # docker ps -a --format '{{.Names}}'
+        [ ! -d "$STATE/containers" ] || ls "$STATE/containers"
         ;;
     inspect)
         if [ "$2" = "--type=image" ]; then
@@ -151,7 +147,6 @@ case "$1" in
         ;;
     network)
         case "$2" in
-            ls) [ ! -f "$STATE/network" ] || printf 'NETWORK ID   NAME\nabc123       onlyoffice\n' ;;
             inspect) [ -f "$STATE/network" ] || exit 1 ;;
             create) touch "$STATE/network"; echo "abc123" ;;
             rm) rm -f "$STATE/network" ;;
@@ -182,11 +177,6 @@ case "$1" in
     exec)
         shift
         exec_in_container "$@"
-        ;;
-    cp)
-        # docker cp <container>:<path> <directory>
-        find_container "${2%%:*}"
-        mkdir -p "$3"
         ;;
     start | restart | stop)
         find_container "$2"

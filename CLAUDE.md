@@ -12,7 +12,7 @@ Bash/Shell, Docker, MySQL (8.x for new installs), Elasticsearch, Mono/.NET, Redi
 workspace-install.sh              — Entry point, installs the edition of its INSTALLATION_TYPE line
 workspace-enterprise-install.sh   — Calls workspace-install.sh for the Enterprise Edition; s3-release.yml publishes a complete script instead
 groups-install.sh                 — The same for Groups (Community Server)
-install.sh                        — Main Docker installer
+install.sh                        — Docker installer: loads its parts from install-Docker/ and starts them
 install-Debian.sh                 — Debian package installer wrapper
 install-RedHat.sh                 — RedHat package installer wrapper
 install-Debian/                   — Debian-specific scripts
@@ -25,7 +25,13 @@ install-RedHat/                   — RedHat-specific scripts
   install-preq.sh                 — Prerequisites (YUM)
   install-app.sh                  — App installation
   tools.sh                        — Architecture, OS and hardware checks
-common/                           — Scripts shared by the DEB and RPM installers
+install-Docker/                   — Parts of install.sh
+  main.sh                         — Order of the installation, port check, directories
+  args.sh                         — Defaults, command line parameters, help
+  settings.sh                     — JWT, machine key and the settings of an installed portal
+  components.sh                   — Newest version of an image, start of a container; used by all the components
+  mysql.sh, elasticsearch.sh, document-server.sh, mail-server.sh, control-panel.sh, community-server.sh — One container each
+common/                           — Scripts shared by the installers
   check-ports.sh                  — Installed-component detection and port checks (ss)
   swap.sh                         — Swap file creation (fallocate, dd fallback)
   community-server.sh             — Community Server steps: MySQL account migration, god gem, number of nginx workers
@@ -33,6 +39,8 @@ common/                           — Scripts shared by the DEB and RPM installe
   deb.sh, rpm.sh                  — apt and debconf helpers; repositories, pinned keys, PostgreSQL and documentserver-configure on RPM
   deb-repos.sh                    — MySQL, Node.js and Redis repositories of the DEB installer, exclusion from unattended upgrades
   docs-db.sh                      — PostgreSQL database and user of Docs, values saved in local.json
+  docker.sh                       — Docker installer: xtrace pauses, OS and ports checks, registry login, network
+  containers.sh                   — Docker installer: Docker Engine, images, archives, containers and their settings
   logging.sh                      — Wrapper log: masked command line, host summary, compacted output kept after a failed run
 tests/vagrant/                    — Vagrant multi-OS test infrastructure
 tests/docker-args/                — Expected docker calls of install.sh and their check against a fake docker (tests/fake-bin)
@@ -88,7 +96,7 @@ cd tests/vagrant
 TEST_CASE='--local-install' OS='base-ubuntu2204' vagrant up
 
 # Docker installation test
-sudo bash install.sh --skiphardwarecheck true
+sudo bash install.sh --localscripts true --skiphardwarecheck true
 
 # Smoke test of an installed portal (env is described at the top of tests/smoke/smoke.py)
 bash tests/vagrant/smoke-test.sh                                       # the VM brought up from tests/vagrant
@@ -101,7 +109,7 @@ The smoke test completes the first-run wizard (`WS_ADMIN_EMAIL`, `WS_ADMIN_PASSW
 installation only. CI runs it after the health check in `ci.yml`, `ci-update.yml` and `ci-docker-install.yml`.
 The Enterprise packages ask for a license in the wizard: `ci.yml` passes the `LICENSE_ENTERPRISE` secret as `WS_LICENSE`;
 without a license the checks that need a login are skipped.
-The `Update` job of `ci-docker-install.yml` (not on `master`) first installs the published `install.sh` with its images and passes the
+The `Update` job of `ci-docker-install.yml` (not on `master`) first installs with the scripts of `master`, the published ones, and passes the
 wizard, then updates with the script of the branch: the wizard must not appear again (`WS_WIZARD_PASSED`), the owner
 has to log in with the same password.
 
@@ -111,8 +119,9 @@ Supported OS: RHEL 9, CentOS 9 Stream/10, Debian 12/13, Ubuntu 22.04/24.04/26.04
 
 - Entry point scripts (`workspace-install.sh`, etc.) route to `install.sh` for Docker or `install-{Debian,RedHat}.sh` for packages
 - The DEB and RPM entry scripts load every part with `load_part` (local with `--localscripts true`, otherwise downloaded); set a variable for other parts with a plain assignment (`export` for child processes), `declare` would keep it inside the function
-- `common/lib.sh`, `deb.sh`, `rpm.sh`, `docs-db.sh` and `logging.sh` are the same in OneClickInstall-Docs and DocSpace-buildtools, `deb-repos.sh` and `swap.sh` in DocSpace-buildtools (apart from the license header): change all the copies
-- `install.sh` manages full Docker lifecycle: network creation, volume management, container orchestration
+- `common/lib.sh`, `deb.sh`, `rpm.sh`, `docs-db.sh`, `docker.sh` and `logging.sh` are the same in OneClickInstall-Docs and DocSpace-buildtools, `containers.sh` in OneClickInstall-Docs, `deb-repos.sh` and `swap.sh` in DocSpace-buildtools (apart from the license header): change all the copies
+- `install.sh` only loads `install-Docker/main.sh` and calls `main "$@"`: marketplace images keep an `install.sh` of an earlier release, so keep `load_part`, `LOCAL_SCRIPTS` and `XTRACE_STATE` working
+- The Docker installer manages the full lifecycle: network creation, volume management, container orchestration; the order of the components matters, a container gets the addresses of those started before it
 - Custom overlay network `onlyoffice` for inter-service communication
 - Hardware checks: 4 CPU cores, 8GB RAM, 40GB disk, 6GB swap minimum
 - Three editions: Workspace, Workspace Enterprise, Groups

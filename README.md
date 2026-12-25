@@ -134,6 +134,8 @@ sudo bash workspace-install.sh --help
 | `--jwtheader`              | `<HEADER>`                   | `AuthorizationJwt`             | JWT header              |
 | `--jwtsecret`              | `<SECRET>`                   | *(auto-generate)*              | JWT secret key          |
 
+The Docker installer downloads its parts. To install from image archives on a server without network, copy the whole repository there and add `--localscripts true`.
+
 ### Package-specific flags
 > Applies only to package installation
 
