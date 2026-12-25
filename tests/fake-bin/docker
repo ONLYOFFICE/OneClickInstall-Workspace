@@ -2,7 +2,7 @@
 # Fake Docker CLI for the tests of the installers: there is no daemon, it remembers the containers it was asked to run and answers questions about them.
 # State lives in $FAKE_DOCKER_STATE: docker.log (every call, one per line), changes.log (the calls that change something, one option per line, and the unexpected ones),
 # "running" (the daemon is up), containers/<name>/{image,env,binds,ports,hostname,stopped}, images (repo:tag lines) and "network".
-# FAKE_DOCKER_FAIL_RUN=<name> lets the start of this container fail. Keep this file compatible with bash 3.2, macOS runs it too.
+# FAKE_DOCKER_FAIL_RUN=<name> lets the start of this container fail, FAKE_DOCKER_FAIL_PULL=<image> the pull of this image; FAKE_DOCKER_ENGINE is the version of the daemon and FAKE_DOCKER_SERVER its name. Keep this file compatible with bash 3.2, macOS runs it too.
 
 STATE="${FAKE_DOCKER_STATE:?FAKE_DOCKER_STATE is not set}"
 echo "docker $*" >> "$STATE/docker.log"
@@ -130,11 +130,15 @@ case "$1" in
     -v | --version)
         echo "Docker version 27.3.1, build ce12230"
         ;;
+    version)
+        echo "Server: ${FAKE_DOCKER_SERVER:-Docker Engine - Community}"
+        ;;
     info)
         [ -f "$STATE/running" ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
         case "$*" in
             *MemTotal*) echo "${FAKE_DOCKER_MEM:-17179869184}" ;;
             *NCPU*) echo "${FAKE_DOCKER_CPU:-8}" ;;
+            *ServerVersion*) echo "${FAKE_DOCKER_ENGINE:-27.3.1}" ;;
         esac
         ;;
     login)
@@ -171,6 +175,7 @@ case "$1" in
         cat "$STATE/images" 2>/dev/null
         ;;
     pull)
+        [ "$2" != "${FAKE_DOCKER_FAIL_PULL:-}" ] || { echo "failed to pull $2" >&2; exit 1; }
         echo "$2" >> "$STATE/images"
         ;;
     load)

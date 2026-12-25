@@ -115,5 +115,6 @@ docker exec id-onlyoffice-community-server chown \
 docker exec id-onlyoffice-community-server chmod \
     -R g+w \
     /var/www/onlyoffice/DocumentServerData
+Error: some ONLYOFFICE components failed to start, see the messages above
 exit code: 1
 

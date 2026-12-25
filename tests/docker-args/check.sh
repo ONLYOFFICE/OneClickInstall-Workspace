@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs install.sh against a fake docker and compares the calls that change something and the warnings with tests/docker-args/expected; it needs neither Docker nor root.
+# Runs install.sh against a fake docker and compares the calls that change something, the warnings and the errors with tests/docker-args/expected; it needs neither Docker nor root.
 # After a deliberate change of the calls run it with --update and review the diff of the expected files. The scenarios are in tests/docker-args/scenarios.sh, their names as arguments run only these.
 
 set -uo pipefail
@@ -65,21 +65,25 @@ scenario () {
     ACTUAL="$WORK_DIR/$SCENARIO.txt"
     FAKE_DATE="2026-01-01T00:00:00"
     FAKE_DOCKER_FAIL_RUN=""
+    FAKE_DOCKER_FAIL_PULL=""
+    FAKE_DOCKER_ENGINE=""
+    FAKE_DOCKER_SERVER=""
     mkdir "$STATE"
     touch "$STATE/running"
 }
 
-# Runs the installer with the given arguments and appends its docker calls, warnings and exit code to the result of the scenario
+# Runs the installer with the given arguments and appends its docker calls, warnings, errors and exit code to the result of the scenario
 run_installer () {
     [ "$SKIP_SCENARIO" = "false" ] || return 0
     : > "$STATE/changes.log"
     ( cd "$WORK_DIR/installer" && env -i PATH="$FAKE_BIN:$PATH" HOME="$STATE" TEST_BASE_DIR="$STATE/app" FAKE_DATE="$FAKE_DATE" \
-        FAKE_DOCKER_STATE="$STATE" FAKE_DOCKER_FAIL_RUN="$FAKE_DOCKER_FAIL_RUN" bash install.sh "$@" < /dev/null ) > "$STATE/output" 2>&1
+        FAKE_DOCKER_STATE="$STATE" FAKE_DOCKER_FAIL_RUN="$FAKE_DOCKER_FAIL_RUN" FAKE_DOCKER_FAIL_PULL="$FAKE_DOCKER_FAIL_PULL" \
+        FAKE_DOCKER_ENGINE="$FAKE_DOCKER_ENGINE" FAKE_DOCKER_SERVER="$FAKE_DOCKER_SERVER" bash install.sh "$@" < /dev/null ) > "$STATE/output" 2>&1
     local RC=$?
     {
         echo "\$ install.sh $*"
         cat "$STATE/changes.log"
-        grep '^Warning: ' "$STATE/output"
+        grep -E '^(Warning|Error): ' "$STATE/output"
         echo "exit code: $RC"
         echo
     } >> "$ACTUAL"

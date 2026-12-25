@@ -70,3 +70,12 @@ run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ics pull -ids pull -ims
 scenario failed-start
 FAKE_DOCKER_FAIL_RUN="onlyoffice-elasticsearch"
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ims false
+
+# Docker before 23.0 cannot unpack the Docs images since 10.1: the update stops before it touches a container
+scenario old-docker
+FAKE_DOCKER_ENGINE="20.10.24+dfsg1"
+run_installer "${HOST_OPTIONS[@]}" "${OLD_VERSIONS[@]}" -ims false
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ims false -u true -dv 10.1.0.1
+# The compression of latest is not known, so the installer tries to pull it and names the possible reason when that fails
+FAKE_DOCKER_FAIL_PULL="onlyoffice/documentserver-ee:latest"
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ims false -u true -dv latest

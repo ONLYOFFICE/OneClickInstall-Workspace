@@ -215,8 +215,11 @@ sudo --preserve-env=OCI_REGISTRY_PASSWORD bash workspace-install.sh \
 | **Disk**   | 40 GB+ free          |
 | **Swap**   | ≥ 6 GB               |
 | **Kernel** | Linux 3.10+ (x86_64) |
+| **Docker** | 23.0+ for Docs 10.1+\*\* |
 
 \* Minimum requirements for test environments. For production, 8 GB RAM or more is recommended.
+
+\*\* Only for the Docker installation. The script installs Docker when there is none, but does not update an installed one: check yours with `docker version --format '{{.Server.Version}}'`.
 
 ## ✅ Supported Operating Systems
 

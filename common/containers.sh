@@ -149,18 +149,33 @@ resolve_version() {
     printf -v "$1" '%s' "$(get_available_version "$2" "${3:-}")"
 }
 
+# Prints what to do when Docker is too old for an image: Docs images have zstd layers since 10.1, which Docker before 23.0 cannot unpack: old_docker_hint <image name> <version>
+old_docker_hint() {
+    local ENGINE_VERSION
+    [[ "${1##*/}" == *documentserver* ]] || return 0
+    version_at_least "$2" 10.1 || return 0
+    # Podman can stand behind the docker command or its socket, it unpacks zstd and has versions of its own
+    ! docker version 2>/dev/null | grep -q "Podman Engine" || return 0
+    ENGINE_VERSION=$(docker info --format '{{.ServerVersion}}' 2>/dev/null)
+    [ -z "${ENGINE_VERSION}" ] || version_at_least "${ENGINE_VERSION}" 23 ||
+        echo "Docs images since 10.1 need Docker 23.0 or later, this host has Docker ${ENGINE_VERSION}. Newer versions do not start with the storage drivers aufs, devicemapper and overlay: if docker info shows one of them, write down the settings of the installed containers (docker inspect) and move to overlay2 first. The move hides the containers, so the next run then needs these settings as options and no --update. Update Docker and run this script again: https://docs.docker.com/engine/install/ or, on Debian, Ubuntu, CentOS and Fedora, curl -fsSL https://get.docker.com | sh"
+}
+
 # Pulls an image that the host does not have, or with "true" as the third argument also one that it has, because its tag may have moved: pull_image <image name> <version> [true|false]
 pull_image() {
-    local IMAGE="$1:$2" ATTEMPT
+    local IMAGE="$1:$2" ATTEMPT OLD_DOCKER
     [ -n "$1" ] && [ -n "$2" ] || die "Docker pull argument exception: repository=$1, tag=$2"
     if [ "${3:-false}" != "true" ] && docker images --format '{{.Repository}}:{{.Tag}}' | grep -qxF -- "${IMAGE}"; then
         return 0
     fi
+    # The version tells the compression only on Docker Hub: latest may be an older version, and a copy in another registry may have gzip layers
+    OLD_DOCKER=$(old_docker_hint "$1" "$2")
+    [[ -z "${OLD_DOCKER}" || ! "${IMAGE}" =~ ^onlyoffice/[^/:]+:[0-9.]+$ ]] || die "${OLD_DOCKER}"
     for ATTEMPT in 1 2 3; do
         ! docker pull "${IMAGE}" || return 0
         [ "${ATTEMPT}" -eq 3 ] || warn "attempt ${ATTEMPT} to pull ${IMAGE} failed, trying again"
     done
-    die "Failed to pull Docker image ${IMAGE}"
+    die "Failed to pull Docker image ${IMAGE}${OLD_DOCKER:+. If the message above is about an invalid tar header, this is the reason: ${OLD_DOCKER}}"
 }
 
 # Loads an image archive and prints the name:tag of one image in it. $2 is a part of the expected name, $3 the required tag, $4 the preferred tag, $5 the preferred name when $2 fits several images

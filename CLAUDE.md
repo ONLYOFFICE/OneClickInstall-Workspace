@@ -124,6 +124,7 @@ Supported OS: RHEL 9, CentOS 9 Stream/10, Debian 12/13, Ubuntu 22.04/24.04/26.04
 - The Docker installer manages the full lifecycle: network creation, volume management, container orchestration; the order of the components matters, a container gets the addresses of those started before it
 - Custom overlay network `onlyoffice` for inter-service communication
 - Hardware checks: 4 CPU cores, 8GB RAM, 40GB disk, 6GB swap minimum
+- Docs images since 10.1 have zstd layers, which Docker before 23.0 cannot unpack: `pull_image` stops before the pull of a numeric Docker Hub version and names the possible reason after a failed pull of any other image (`old_docker_hint`), so an update leaves the old container running
 - Three editions: Workspace, Workspace Enterprise, Groups
 - JWT auto-generation if secret not provided
 - Supports external MySQL, Elasticsearch, Document Server, Mail Server
