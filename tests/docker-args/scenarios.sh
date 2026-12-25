@@ -80,10 +80,16 @@ run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -mysqlh db.example.com -
 scenario external-components-with-secrets
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ids false -dip docs.example.com -js "secret of Docs" -ims false -mip mail.example.com -mysqlmp mail_password -icp false -ies false
 
-# The installed Community Server knows the password of the Mail Server on another host
+# The installed Community Server knows the database of the Mail Server on another host
 scenario recreated-community-server
-run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ids false -icp false -ims false -ies false -mip mail.example.com -mysqlmp mail_password -mysqlrp root_password -mysqlp user_password
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ids false -icp false -ims false -ies false -mip mail.example.com -mysqlmp mail_password -mysqlmd mail -mysqlmu mail_user -mysqlrp root_password -mysqlp user_password
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -cv 12.9.2.2001 -u true -ids false -icp false -ims false -ies false -mip mail.example.com
+
+# One next to a Mail Server here has only the root password of MySQL, which the Mail Server on another host must not get
+scenario moved-mail-server
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ids false -icp false -ies false -md example.com
+[ "$SKIP_SCENARIO" = "true" ] || rm -r "$STATE/containers/onlyoffice-mail-server"
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -cv 12.9.2.2001 -u true -ids false -icp false -ies false -mip mail.example.com
 
 # The update opens nothing that the administrator has bound to one address
 scenario ports-on-one-address
@@ -108,7 +114,7 @@ run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -es false -ics f
 
 # Earlier releases opened such servers, an update that replaces nothing still warns about them
 scenario open-servers-without-protection
-run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -es true -ies true -je false -mysqlrp my-secret-pw -md example.com -ics false -icp false
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -es true -ies true -je false -mysqlmp Isadmin123 -md example.com -ics false -icp false
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ics false -icp false
 
 scenario pull-only

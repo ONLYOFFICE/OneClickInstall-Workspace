@@ -1,4 +1,4 @@
-$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -ids false -icp false -ims false -ies false -mip mail.example.com -mysqlmp mail_password -mysqlrp root_password -mysqlp user_password
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -ids false -icp false -ims false -ies false -mip mail.example.com -mysqlmp mail_password -mysqlmd mail -mysqlmu mail_user -mysqlrp root_password -mysqlp user_password
 docker network create \
     --driver bridge \
     onlyoffice
@@ -39,8 +39,8 @@ docker run \
     -e MYSQL_SERVER_PASS=user_password \
     -e MAIL_SERVER_API_HOST=mail.example.com \
     -e MAIL_SERVER_DB_HOST=mail.example.com \
-    -e MAIL_SERVER_DB_NAME=onlyoffice_mailserver \
-    -e MAIL_SERVER_DB_USER=mail_admin \
+    -e MAIL_SERVER_DB_NAME=mail \
+    -e MAIL_SERVER_DB_USER=mail_user \
     -e MAIL_SERVER_DB_PASS=mail_password \
     -e MAIL_IMAPSYNC_START_DATE=2026-01-01T00:00:00 \
     -e DOCUMENT_SERVER_JWT_ENABLED=true \
@@ -92,8 +92,8 @@ docker run \
     -e MYSQL_SERVER_PASS=user_password \
     -e MAIL_SERVER_API_HOST=mail.example.com \
     -e MAIL_SERVER_DB_HOST=mail.example.com \
-    -e MAIL_SERVER_DB_NAME=onlyoffice_mailserver \
-    -e MAIL_SERVER_DB_USER=mail_admin \
+    -e MAIL_SERVER_DB_NAME=mail \
+    -e MAIL_SERVER_DB_USER=mail_user \
     -e MAIL_SERVER_DB_PASS=mail_password \
     -e MAIL_IMAPSYNC_START_DATE=2026-01-01T00:00:00 \
     -e DOCUMENT_SERVER_JWT_ENABLED=true \

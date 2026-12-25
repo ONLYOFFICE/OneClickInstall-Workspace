@@ -135,7 +135,7 @@ sudo bash workspace-install.sh --help
 | `--jwtheader`              | `<HEADER>`                   | `AuthorizationJwt`             | JWT header              |
 | `--jwtsecret`              | `<SECRET>`                   | *(auto-generate)*              | JWT secret key          |
 
-The generated MySQL passwords are saved in `/app/onlyoffice/mysql/initdb/setup.sql`, which only root can read. An update keeps the passwords of the installed database.
+The generated MySQL passwords are saved in `/app/onlyoffice/mysql/initdb/setup.sql`. Only root and the user with the ID 999, the MySQL user of the image, can read it. An update keeps the passwords of the installed database.
 
 The Docker installer downloads its parts. To install from image archives on a server without network, copy the whole repository there and add `--localscripts true`.
 

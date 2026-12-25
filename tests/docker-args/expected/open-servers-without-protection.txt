@@ -1,4 +1,4 @@
-$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -es true -ies true -je false -mysqlrp my-secret-pw -md example.com -ics false -icp false
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -es true -ies true -je false -mysqlmp Isadmin123 -md example.com -ics false -icp false
 docker network create \
     --driver bridge \
     onlyoffice
@@ -18,7 +18,7 @@ docker run \
     -v /app/onlyoffice/mysql/data:/var/lib/mysql \
     -v /app/onlyoffice/mysql/initdb:/docker-entrypoint-initdb.d \
     -v /app/onlyoffice/mysql/logs:/var/log/mysql \
-    -e MYSQL_ROOT_PASSWORD=my-secret-pw \
+    -e MYSQL_ROOT_PASSWORD=<random 1, 32 characters> \
     -e MYSQL_DATABASE=onlyoffice \
     mysql:8.4.0
 docker run \
@@ -52,7 +52,7 @@ docker run \
     -p 443:443 \
     -e JWT_ENABLED=false \
     -e JWT_HEADER=AuthorizationJwt \
-    -e JWT_SECRET=<random 1, 32 characters> \
+    -e JWT_SECRET=<random 2, 32 characters> \
     -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/Data \
     -v /app/onlyoffice/DocumentServer/logs:/var/log/onlyoffice \
     -v /app/onlyoffice/DocumentServer/fonts:/usr/share/fonts/truetype/custom \
@@ -79,7 +79,7 @@ docker run \
     -e MYSQL_SERVER=onlyoffice-mysql-server \
     -e MYSQL_SERVER_PORT=3306 \
     -e MYSQL_ROOT_USER=root \
-    -e MYSQL_ROOT_PASSWD=my-secret-pw \
+    -e MYSQL_ROOT_PASSWD=<random 1, 32 characters> \
     -e MYSQL_SERVER_DB_NAME=onlyoffice_mailserver \
     -v /app/onlyoffice/MailServer/data:/var/vmail \
     -v /app/onlyoffice/MailServer/data/certs:/etc/pki/tls/mailserver \
@@ -87,7 +87,7 @@ docker run \
     -h example.com \
     onlyoffice/mailserver:1.6.76
 Warning: Elasticsearch has no password and is open to other hosts on port 9200. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
-Warning: MySQL has the default password and is open to other hosts on port 3306. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
+Warning: MySQL has users with default passwords and is open to other hosts on port 3306. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
 Warning: ONLYOFFICE Docs has JWT turned off and is open to other hosts on port 80. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
 exit code: 0
 
@@ -97,7 +97,7 @@ docker start id-onlyoffice-elasticsearch
 docker start id-onlyoffice-document-server
 docker start id-onlyoffice-mail-server
 Warning: Elasticsearch has no password and is open to other hosts on port 9200. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
-Warning: MySQL has the default password and is open to other hosts on port 3306. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
+Warning: MySQL has users with default passwords and is open to other hosts on port 3306. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
 Warning: ONLYOFFICE Docs has JWT turned off and is open to other hosts on port 80. Let only the hosts that need it reach it: Docker opens the port past ufw and firewalld
 exit code: 0
 

@@ -6,6 +6,7 @@ read_settings() {
     set_jwt_parameters
     set_core_machinekey
     [ "${UPDATE}" != "true" ] || restore_settings
+    set_mail_database
     set_mysql_passwords
 }
 
@@ -48,7 +49,9 @@ print_jwt_message() {
 # An update keeps the ports that earlier releases opened without a word about the danger
 warn_about_open_servers() {
     warn_about_open_port "${ELASTICSEARCH_CONTAINER_NAME}" 9200 "Elasticsearch has no password"
-    [ "${MYSQL_ROOT_PASSWORD}" != "${MYSQL_ROOT_DEFAULT_PASSWORD}" ] || warn_about_open_port "${MYSQL_CONTAINER_NAME}" 3306 "MySQL has the default password"
+    if [ "${MYSQL_ROOT_PASSWORD}" = "${MYSQL_ROOT_DEFAULT_PASSWORD}" ] || [ "${MYSQL_PASSWORD}" = "${MYSQL_DEFAULT_PASSWORD}" ] || [ "${MYSQL_MAIL_ROOT_PASSWORD}" = "${MYSQL_MAIL_DEFAULT_PASSWORD}" ]; then
+        warn_about_open_port "${MYSQL_CONTAINER_NAME}" 3306 "MySQL has users with default passwords"
+    fi
     [ "${JWT_ENABLED}" = "true" ] || warn_about_open_port "${DOCUMENT_CONTAINER_NAME}" 80 "ONLYOFFICE Docs has JWT turned off"
 }
 

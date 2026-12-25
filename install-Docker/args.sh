@@ -65,16 +65,17 @@ ELASTICSEARCH_PORT="9200"
 MYSQL_HOST=""
 MYSQL_PORT="3306"
 MYSQL_ROOT_USER="root"
-# set_mysql_passwords fills the passwords that the command line does not set
+# read_settings fills the empty ones
 MYSQL_ROOT_PASSWORD=""
 MYSQL_DATABASE="${PRODUCT}"
 MYSQL_USER="${PRODUCT}_user"
 MYSQL_PASSWORD=""
-MYSQL_MAIL_DATABASE="${PRODUCT}_mailserver"
-MYSQL_MAIL_USER="mail_admin"
+MYSQL_MAIL_DATABASE=""
+MYSQL_MAIL_USER=""
 MYSQL_MAIL_ROOT_PASSWORD=""
-# The password of databases that earlier releases created
+# The passwords of databases that earlier releases created
 MYSQL_ROOT_DEFAULT_PASSWORD="my-secret-pw"
+MYSQL_DEFAULT_PASSWORD="${PRODUCT}_pass"
 # Control Panel has this password of the Mail Server user built in
 MYSQL_MAIL_DEFAULT_PASSWORD="Isadmin123"
 

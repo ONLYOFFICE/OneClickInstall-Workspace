@@ -11,6 +11,17 @@ get_saved_password() {
     sed -nE "s/^(CREATE|ALTER) USER '$1'@.* BY '(.*)';\$/\2/p" "${MYSQL_USERS_FILE}" 2>/dev/null | head -n 1
 }
 
+# Sets the database of Mail Server. The installed Community Server knows the one of a Mail Server on another host; next to a Mail Server here it has the root user of MySQL instead
+set_mail_database() {
+    if [ -n "${MAIL_SERVER_API_HOST}" ] && [ "$(get_container_env "${COMMUNITY_CONTAINER_NAME}" MAIL_SERVER_API_HOST)" != "${MAIL_CONTAINER_NAME}" ]; then
+        inherit_setting MYSQL_MAIL_DATABASE "${COMMUNITY_CONTAINER_NAME}" MAIL_SERVER_DB_NAME
+        inherit_setting MYSQL_MAIL_USER "${COMMUNITY_CONTAINER_NAME}" MAIL_SERVER_DB_USER
+        inherit_setting MYSQL_MAIL_ROOT_PASSWORD "${COMMUNITY_CONTAINER_NAME}" MAIL_SERVER_DB_PASS
+    fi
+    MYSQL_MAIL_DATABASE="${MYSQL_MAIL_DATABASE:-${PRODUCT}_mailserver}"
+    MYSQL_MAIL_USER="${MYSQL_MAIL_USER:-mail_admin}"
+}
+
 # On an update restore_settings has already taken the passwords of the installed containers; otherwise the command line wins, then come these containers and the saved passwords. Only a new database gets random ones, an older one without them has the former defaults
 set_mysql_passwords() {
     pause_xtrace
@@ -20,8 +31,6 @@ set_mysql_passwords() {
     inherit_setting MYSQL_PASSWORD "${COMMUNITY_CONTAINER_NAME}" MYSQL_SERVER_PASS
     MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-$(get_saved_password root)}"
     MYSQL_PASSWORD="${MYSQL_PASSWORD:-$(get_saved_password "${MYSQL_USER}")}"
-    # The installed Community Server knows the password of a Mail Server on another host
-    [ -z "${MAIL_SERVER_API_HOST}" ] || inherit_setting MYSQL_MAIL_ROOT_PASSWORD "${COMMUNITY_CONTAINER_NAME}" MAIL_SERVER_DB_PASS
     MYSQL_MAIL_ROOT_PASSWORD="${MYSQL_MAIL_ROOT_PASSWORD:-$(get_saved_password "${MYSQL_MAIL_USER}")}"
 
     if [ -z "${MYSQL_HOST}$(get_container_id "${MYSQL_CONTAINER_NAME}")" ] && [ ! -f "${MYSQL_USERS_FILE}" ] && [ -z "$(ls -A "${BASE_DIR}/mysql/data")" ]; then
@@ -31,7 +40,7 @@ set_mysql_passwords() {
         ! mysql_is_published || MYSQL_MAIL_ROOT_PASSWORD="${MYSQL_MAIL_ROOT_PASSWORD:-$(random_string 32)}"
     fi
     MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-${MYSQL_ROOT_DEFAULT_PASSWORD}}"
-    MYSQL_PASSWORD="${MYSQL_PASSWORD:-${PRODUCT}_pass}"
+    MYSQL_PASSWORD="${MYSQL_PASSWORD:-${MYSQL_DEFAULT_PASSWORD}}"
     MYSQL_MAIL_ROOT_PASSWORD="${MYSQL_MAIL_ROOT_PASSWORD:-${MYSQL_MAIL_DEFAULT_PASSWORD}}"
     resume_xtrace
 }
