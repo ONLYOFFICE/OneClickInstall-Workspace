@@ -20,22 +20,21 @@ main() {
 check_ports() {
     local PORT="${COMMUNITY_PORT:-80}" RESERVED_PORT PORTS=()
     [[ "${PORT}" =~ ^[0-9]+$ ]] || die "Invalid community port ${PORT}"
-    for RESERVED_PORT in "${HTTPS_PORT}" 5222 25 143 587 4190 8081 3306; do
+    for RESERVED_PORT in "${HTTPS_PORT}" "${XMPP_PORT}" 25 143 587 4190 8081 3306; do
         [ "${PORT}" -ne "${RESERVED_PORT}" ] || die "Community port ${PORT} is reserved. Select another port"
     done
 
     if [ "${INSTALL_COMMUNITY_SERVER}" = "true" ]; then
-        PORTS+=("${PORT}" "${HTTPS_PORT}" 5222)
+        PORTS+=("${PORT}" "${HTTPS_PORT}" "${XMPP_PORT}")
     elif [ "${INSTALL_DOCUMENT_SERVER}" = "true" ] && [ "${USE_AS_EXTERNAL_SERVER}" = "true" ]; then
         PORTS+=(80 "${HTTPS_PORT}")
     fi
     if [ "${INSTALL_MAIL_SERVER}" = "true" ]; then
         PORTS+=("${MAIL_PORTS[@]}")
-        if [ "${USE_AS_EXTERNAL_SERVER}" = "true" ]; then
-            PORTS+=(8081)
-            [ -n "${MYSQL_HOST}" ] || PORTS+=(3306)
-        fi
+        [ "${USE_AS_EXTERNAL_SERVER}" != "true" ] || PORTS+=(8081)
+        ! mysql_is_published || PORTS+=(3306)
     fi
+    [ "${PUBLISH_ELASTICSEARCH}" != "true" ] || PORTS+=(9200)
     [ "${#PORTS[@]}" -eq 0 ] || check_free_ports "${PORTS[@]}"
 }
 
@@ -111,7 +110,9 @@ start_installation() {
     [ "${UPDATE}" != "true" ] || [ -n "$(get_container_id "${MAIL_CONTAINER_NAME}")" ] || INSTALL_MAIL_SERVER="false"
     set_up_components
 
+    warn_about_open_servers
     print_jwt_message
+    print_mysql_message
     [ "${START_FAILED}" != "true" ] || die "some ONLYOFFICE components failed to start, see the messages above"
     echo ""
     echo "Thank you for installing ONLYOFFICE."

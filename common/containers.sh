@@ -84,6 +84,27 @@ get_container_image() {
     docker inspect --type=container --format='{{.Config.Image}}' "$1" 2>/dev/null
 }
 
+# Prints where a container publishes its port, as docker run -p takes it, one address in a line, or nothing when the port is closed: get_published_ports <container> <port>
+get_published_ports() {
+    local BINDINGS HOST_IP PORT_PATTERN="\"$2/tcp\":\\[([^]]*)" ADDRESS_PATTERN='^,?\{"HostIp":"([^"]*)","HostPort":"([0-9-]*)"\}'
+    # The settings of a stopped container have them too, docker port does not answer for one
+    BINDINGS=$(docker inspect --type=container --format='{{json .HostConfig.PortBindings}}' "$1" 2>/dev/null)
+    [[ "${BINDINGS}" =~ ${PORT_PATTERN} ]] || return 0
+    BINDINGS="${BASH_REMATCH[1]}"
+    while [[ "${BINDINGS}" =~ ${ADDRESS_PATTERN} ]]; do
+        BINDINGS="${BINDINGS#"${BASH_REMATCH[0]}"}"
+        HOST_IP="${BASH_REMATCH[1]}"
+        [[ "${HOST_IP}" != *:* ]] || HOST_IP="[${HOST_IP}]"
+        # Docker chooses a free port for an empty one and for 0
+        echo "${HOST_IP:+${HOST_IP}:}${BASH_REMATCH[2]:-0}"
+    done
+}
+
+# The same, but only the first address, which a new container takes over: get_published_port <container> <port>
+get_published_port() {
+    get_published_ports "$@" | head -n 1
+}
+
 # Sets a variable to a setting of a container, when the container has it: restore_setting <variable> <container> <environment variable>
 restore_setting() {
     local SETTING
@@ -117,9 +138,9 @@ check_data_folder() {
         die "the new container would start without the data of $1, which does not keep ${2#*:} in ${2%%:*}"
 }
 
-# Warns about the data that a new container does not get, because it mounts only the folders of the installer: warn_about_lost_data <container> [volume that may be unmounted]...
+# Warns about the data and the addresses that a new container does not get, because it mounts only the folders of the installer and has one address for a port: warn_about_lost_data <container> [volume that may be unmounted]...
 warn_about_lost_data() {
-    local CONTAINER="$1" HOST_FOLDER FOLDER VOLUME MOUNTED_FOLDERS=" " LOST_DATA=""
+    local CONTAINER="$1" HOST_FOLDER FOLDER VOLUME MOUNTED_FOLDERS=" " LOST_DATA="" SEVERAL_ADDRESSES='"([0-9]+)/tcp":\[\{[^]]*\},\{'
     shift
     while IFS=: read -r HOST_FOLDER FOLDER; do
         MOUNTED_FOLDERS+="${FOLDER} "
@@ -132,6 +153,8 @@ warn_about_lost_data() {
         [[ "${MOUNTED_FOLDERS}$* " == *" ${VOLUME} "* ]] || LOST_DATA+=" ${VOLUME}"
     done
     [ -z "${LOST_DATA}" ] || warn "the new container does not get the data that ${CONTAINER} keeps outside of ${BASE_DIR}:${LOST_DATA}"
+    [[ ! "$(docker inspect --type=container --format='{{json .HostConfig.PortBindings}}' "${CONTAINER}")" =~ ${SEVERAL_ADDRESSES} ]] ||
+        warn "${CONTAINER} has port ${BASH_REMATCH[1]} open on several addresses, the new container does not keep them all: check its open ports after this run"
 }
 
 # Lets Docs save the open documents, it does not open any after this until it starts again

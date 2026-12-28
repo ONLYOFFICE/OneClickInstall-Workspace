@@ -17,7 +17,7 @@ docker run \
     -v /app/onlyoffice/mysql/data:/var/lib/mysql \
     -v /app/onlyoffice/mysql/initdb:/docker-entrypoint-initdb.d \
     -v /app/onlyoffice/mysql/logs:/var/log/mysql \
-    -e MYSQL_ROOT_PASSWORD=my-secret-pw \
+    -e MYSQL_ROOT_PASSWORD=<random 1, 32 characters> \
     -e MYSQL_DATABASE=onlyoffice \
     mysql:8.4.0
 docker run \
@@ -48,7 +48,7 @@ docker run \
     --stop-timeout 60 \
     -e JWT_ENABLED=true \
     -e JWT_HEADER=AuthorizationJwt \
-    -e JWT_SECRET=<random 1, 32 characters> \
+    -e JWT_SECRET=<random 2, 32 characters> \
     -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/Data \
     -v /app/onlyoffice/DocumentServer/logs:/var/log/onlyoffice \
     -v /app/onlyoffice/DocumentServer/fonts:/usr/share/fonts/truetype/custom \
@@ -68,19 +68,19 @@ docker run \
     -p 443:443 \
     -p 5222:5222 \
     --cgroupns host \
-    -e MYSQL_SERVER_ROOT_PASSWORD=my-secret-pw \
+    -e MYSQL_SERVER_ROOT_PASSWORD=<random 1, 32 characters> \
     -e MYSQL_SERVER_DB_NAME=onlyoffice \
     -e MYSQL_SERVER_HOST=onlyoffice-mysql-server \
     -e MYSQL_SERVER_USER=onlyoffice_user \
-    -e MYSQL_SERVER_PASS=onlyoffice_pass \
+    -e MYSQL_SERVER_PASS=<random 3, 32 characters> \
     -e ELASTICSEARCH_SERVER_HOST=onlyoffice-elasticsearch \
     -e ELASTICSEARCH_SERVER_HTTPPORT=9200 \
     -e MAIL_IMAPSYNC_START_DATE=2026-01-01T00:00:00 \
     -e DOCUMENT_SERVER_PORT_80_TCP_ADDR=onlyoffice-document-server \
     -e DOCUMENT_SERVER_JWT_ENABLED=true \
     -e DOCUMENT_SERVER_JWT_HEADER=AuthorizationJwt \
-    -e DOCUMENT_SERVER_JWT_SECRET=<random 1, 32 characters> \
-    -e ONLYOFFICE_CORE_MACHINEKEY=<random 2, 12 characters> \
+    -e DOCUMENT_SERVER_JWT_SECRET=<random 2, 32 characters> \
+    -e ONLYOFFICE_CORE_MACHINEKEY=<random 4, 12 characters> \
     -v /app/onlyoffice/CommunityServer/letsencrypt:/etc/letsencrypt \
     -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
     -v /app/onlyoffice/CommunityServer/data:/var/www/onlyoffice/Data \
@@ -113,7 +113,7 @@ docker run \
     -d \
     --restart=always \
     --name onlyoffice-control-panel \
-    -e ONLYOFFICE_CORE_MACHINEKEY=<random 2, 12 characters> \
+    -e ONLYOFFICE_CORE_MACHINEKEY=<random 4, 12 characters> \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v /app/onlyoffice/CommunityServer/data:/app/onlyoffice/CommunityServer/data \
     -v /app/onlyoffice/ControlPanel/data:/var/www/onlyoffice/Data \
@@ -142,21 +142,21 @@ docker run \
     -p 443:443 \
     -p 5222:5222 \
     --cgroupns host \
-    -e MYSQL_SERVER_ROOT_PASSWORD=my-secret-pw \
+    -e MYSQL_SERVER_ROOT_PASSWORD=<random 1, 32 characters> \
     -e MYSQL_SERVER_DB_NAME=onlyoffice \
     -e MYSQL_SERVER_HOST=onlyoffice-mysql-server \
     -e MYSQL_SERVER_USER=onlyoffice_user \
-    -e MYSQL_SERVER_PASS=onlyoffice_pass \
+    -e MYSQL_SERVER_PASS=<random 3, 32 characters> \
     -e ELASTICSEARCH_SERVER_HOST=onlyoffice-elasticsearch \
     -e ELASTICSEARCH_SERVER_HTTPPORT=9200 \
     -e MAIL_IMAPSYNC_START_DATE=2026-01-01T00:00:00 \
     -e DOCUMENT_SERVER_PORT_80_TCP_ADDR=onlyoffice-document-server \
     -e DOCUMENT_SERVER_JWT_ENABLED=true \
     -e DOCUMENT_SERVER_JWT_HEADER=AuthorizationJwt \
-    -e DOCUMENT_SERVER_JWT_SECRET=<random 1, 32 characters> \
+    -e DOCUMENT_SERVER_JWT_SECRET=<random 2, 32 characters> \
     -e CONTROL_PANEL_PORT_80_TCP=80 \
     -e CONTROL_PANEL_PORT_80_TCP_ADDR=onlyoffice-control-panel \
-    -e ONLYOFFICE_CORE_MACHINEKEY=<random 2, 12 characters> \
+    -e ONLYOFFICE_CORE_MACHINEKEY=<random 4, 12 characters> \
     -v /app/onlyoffice/CommunityServer/letsencrypt:/etc/letsencrypt \
     -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
     -v /app/onlyoffice/CommunityServer/data:/var/www/onlyoffice/Data \

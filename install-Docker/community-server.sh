@@ -47,13 +47,20 @@ stop_community_server_services() {
     docker exec "${COMMUNITY_CONTAINER_NAME}" service mysql stop || echo "${COMMUNITY_CONTAINER_NAME} mysql service could not be stopped correctly."
 }
 
-# Removes the installed container, the new one takes over its port
+# Removes the installed container, the new one takes over its ports
 remove_community_server() {
     local INSTALLED_PORT
     warn_about_lost_data "${COMMUNITY_CONTAINER_NAME}" /var/lib/mysql
-    INSTALLED_PORT=$(docker port "${COMMUNITY_CONTAINER_NAME}" 80 | sed 's/.*://' | head -n 1)
-    # docker port does not answer for a stopped container, --communityport can give it another port: "80/tcp":[{"HostIp":"","HostPort":"8080"}]
-    [ -n "${INSTALLED_PORT}${COMMUNITY_PORT}" ] || INSTALLED_PORT=$(docker inspect --type=container --format='{{json .HostConfig.PortBindings}}' "${COMMUNITY_CONTAINER_NAME}" | sed -nE 's/.*"80\/tcp":\[\{[^]]*"HostPort":"([0-9]+)".*/\1/p')
+    INSTALLED_PORT=$(get_published_port "${COMMUNITY_CONTAINER_NAME}" 80)
+    COMMUNITY_HTTPS_PORT=$(get_published_port "${COMMUNITY_CONTAINER_NAME}" 443)
+    COMMUNITY_XMPP_PORT=$(get_published_port "${COMMUNITY_CONTAINER_NAME}" 5222)
+    # Its closed ports stay closed; one without the HTTP port, such as on the network of the host, gets the default ones
+    if [ -z "${INSTALLED_PORT}" ]; then
+        COMMUNITY_HTTPS_PORT="${COMMUNITY_HTTPS_PORT:-${HTTPS_PORT}}"
+        COMMUNITY_XMPP_PORT="${COMMUNITY_XMPP_PORT:-${XMPP_PORT}}"
+    fi
+    # --communityport gives another port only to a stopped container, docker port does not answer for one
+    [ -z "${COMMUNITY_PORT}" ] || [ -n "$(docker port "${COMMUNITY_CONTAINER_NAME}" 80)" ] || INSTALLED_PORT=""
     COMMUNITY_PORT="${INSTALLED_PORT:-${COMMUNITY_PORT}}"
     stop_community_server_services
     remove_container "${COMMUNITY_CONTAINER_NAME}"
@@ -62,7 +69,10 @@ remove_community_server() {
 run_community_server() {
     # systemd in the container stops on SIGRTMIN+3 only and may need 30 s; by default Docker sends SIGTERM and kills it after 10 s
     local ARGS=(--stop-signal=SIGRTMIN+3 --stop-timeout 60)
-    ARGS+=(--privileged -p "${COMMUNITY_PORT:-80}:80" -p "${HTTPS_PORT}:443" -p 5222:5222 --cgroupns host)
+    ARGS+=(--privileged -p "${COMMUNITY_PORT:-80}:80")
+    [ -z "${COMMUNITY_HTTPS_PORT}" ] || ARGS+=(-p "${COMMUNITY_HTTPS_PORT}:443")
+    [ -z "${COMMUNITY_XMPP_PORT}" ] || ARGS+=(-p "${COMMUNITY_XMPP_PORT}:5222")
+    ARGS+=(--cgroupns host)
     add_database_settings
     add_mail_settings
     add_document_server_settings
@@ -99,7 +109,7 @@ add_mail_settings() {
     local MYSQL_SERVER
     MYSQL_SERVER=$(get_mysql_host)
     if [ -z "$(get_container_id "${MAIL_CONTAINER_NAME}")" ]; then
-        [ -z "${MAIL_SERVER_API_HOST}" ] || ARGS+=(-e "MAIL_SERVER_API_HOST=${MAIL_SERVER_API_HOST}" -e "MAIL_SERVER_DB_HOST=${MAIL_SERVER_DB_HOST:-${MAIL_SERVER_API_HOST}}")
+        [ -z "${MAIL_SERVER_API_HOST}" ] || add_external_mail_settings
     elif [ -n "${MYSQL_SERVER}" ]; then
         ARGS+=(-e "MAIL_SERVER_API_HOST=${MAIL_CONTAINER_NAME}"
                -e "MAIL_SERVER_DB_HOST=${MYSQL_SERVER}"
@@ -113,6 +123,17 @@ add_mail_settings() {
     [ -n "${MAIL_DOMAIN_NAME}" ] || [ -z "$(get_container_id "${MAIL_CONTAINER_NAME}")" ] || MAIL_DOMAIN_NAME=$(get_mail_domain)
     [ -z "${MAIL_DOMAIN_NAME}" ] || ARGS+=(-e "MAIL_DOMAIN_NAME=${MAIL_DOMAIN_NAME}")
     ARGS+=(-e "MAIL_IMAPSYNC_START_DATE=${MAIL_IMAPSYNC_START_DATE}")
+}
+
+# The settings of a Mail Server on another host
+add_external_mail_settings() {
+    local DATABASE_HOST="${MAIL_SERVER_DB_HOST:-${MAIL_SERVER_API_HOST}}"
+    ARGS+=(-e "MAIL_SERVER_API_HOST=${MAIL_SERVER_API_HOST}"
+           -e "MAIL_SERVER_DB_HOST=${DATABASE_HOST}"
+           -e "MAIL_SERVER_DB_NAME=${MYSQL_MAIL_DATABASE}"
+           -e "MAIL_SERVER_DB_USER=${MYSQL_MAIL_USER}"
+           -e "MAIL_SERVER_DB_PASS=${MYSQL_MAIL_ROOT_PASSWORD}")
+    [ "${MYSQL_MAIL_ROOT_PASSWORD}" != "${MYSQL_MAIL_DEFAULT_PASSWORD}" ] || warn "Community Server connects to the database of Mail Server at ${DATABASE_HOST} with the default password. If the installation there has generated another one, pass it with --mysqlmailpassword"
 }
 
 add_document_server_settings() {
