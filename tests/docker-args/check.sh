@@ -43,7 +43,7 @@ prepare_fake_commands () {
     mkdir "$FAKE_BIN"
     cp tests/fake-bin/docker "$FAKE_BIN/"
     chmod +x "$FAKE_BIN/docker"
-    for NAME in chown dpkg nc netstat service sleep ss; do
+    for NAME in chown dpkg nc netstat service sleep; do
         fake_command "$NAME" ""
     done
     fake_command systemctl 'echo "systemctl $*" >> "$FAKE_DOCKER_STATE/changes.log"'
@@ -58,6 +58,8 @@ prepare_fake_commands () {
 echo "Unexpected call: curl $*" >> "$FAKE_DOCKER_STATE/changes.log"; exit 1'
     fake_command date 'echo "$FAKE_DATE"'
     fake_command free 'echo "Mem: 16000"'
+    # The ports of other programs, one in a line
+    fake_command ss 'sed "s/.*/LISTEN 0 4096 0.0.0.0:& 0.0.0.0:*/" "$FAKE_DOCKER_STATE/busy-ports" 2>/dev/null || true'
     # The update of Docker deletes a file of the replaced package, which this host may have
     fake_command rm '[ "${*: -1}" = "/var/lib/docker/nuke-graph-directory.sh" ] || exec /bin/rm "$@"'
     fake_command ps 'echo "/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock $FAKE_DOCKER_OPTIONS"'
@@ -110,7 +112,7 @@ normalize () {
     while IFS= read -r SECRET; do
         NUMBER=$((NUMBER + 1))
         sed -i "s/$SECRET/<random $NUMBER, ${#SECRET} characters>/g" "$ACTUAL"
-    done < <(grep -oE '(JWT_SECRET|MACHINEKEY)=[A-Za-z0-9]{12,}\b' "$ACTUAL" | awk -F= '!seen[$2]++ {print $2}')
+    done < <(grep -oE "(JWT_SECRET|MACHINEKEY|PASS|PASSWD|PASSWORD)=[A-Za-z0-9]{12,}\b|BY '[A-Za-z0-9]{12,}'" "$ACTUAL" | sed -E "s/^(.*=|BY ')//; s/'$//" | awk '!seen[$0]++')
 }
 
 finish_scenario () {
