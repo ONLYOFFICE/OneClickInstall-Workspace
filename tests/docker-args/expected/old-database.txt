@@ -35,6 +35,7 @@ docker run \
     -e MYSQL_SERVER_ROOT_PASSWORD=my-secret-pw \
     -e MYSQL_SERVER_DB_NAME=onlyoffice \
     -e MYSQL_SERVER_HOST=onlyoffice-mysql-server \
+    -e MYSQL_SERVER_PORT=3306 \
     -e MYSQL_SERVER_USER=onlyoffice_user \
     -e MYSQL_SERVER_PASS=onlyoffice_pass \
     -e MAIL_IMAPSYNC_START_DATE=2026-01-01T00:00:00 \
@@ -73,6 +74,7 @@ docker run \
     -e MYSQL_SERVER_ROOT_PASSWORD=my-secret-pw \
     -e MYSQL_SERVER_DB_NAME=onlyoffice \
     -e MYSQL_SERVER_HOST=onlyoffice-mysql-server \
+    -e MYSQL_SERVER_PORT=3306 \
     -e MYSQL_SERVER_USER=onlyoffice_user \
     -e MYSQL_SERVER_PASS=onlyoffice_pass \
     -e MAIL_IMAPSYNC_START_DATE=2026-01-01T00:00:00 \
@@ -138,6 +140,7 @@ docker run \
     -e MYSQL_SERVER_ROOT_PASSWORD=my-secret-pw \
     -e MYSQL_SERVER_DB_NAME=onlyoffice \
     -e MYSQL_SERVER_HOST=db.example.com \
+    -e MYSQL_SERVER_PORT=3306 \
     -e MYSQL_SERVER_USER=onlyoffice_user \
     -e MYSQL_SERVER_PASS=onlyoffice_pass \
     -e ELASTICSEARCH_SERVER_HOST=onlyoffice-elasticsearch \

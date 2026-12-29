@@ -47,7 +47,8 @@ run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true
 # Community Server is created again to know the added component
 scenario added-component
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ims false -icp false
-run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ims false
+# Nobody asks for an update, so the new container of Community Server has the installed version
+run_installer "${HOST_OPTIONS[@]}" -dv 10.0.5 -cpv 3.6.2.554 -ims false
 
 # Mail Server alone does not tell the password of the Community Server user, it comes from setup.sql
 scenario added-community-server
@@ -79,17 +80,79 @@ run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -it workspace -ims false
 scenario groups
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -it groups
 
+# The MySQL container keeps its own port, the given one is only for MySQL on another host
 scenario all-credentials
-run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -md example.com -mk given-key -js "given secret" -jh CustomHeader -un user -p password \
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -mysqlprt 3307 -md example.com -mk given-key -js "given secret" -jh CustomHeader -un user -p password \
     -mysqld portal -mysqlu portal_user -mysqlp 'pa$$ word=' -mysqlrp 'root=password' -mysqlmd mail -mysqlmu mail_user -mysqlmp mail_password
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -skipvc true
 
 scenario external-components
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -mysqlh db.example.com -mysqlprt 3307 -esh search.example.com -esp 9201 \
     -ids false -dip docs.example.com -ims false -mip mail.example.com -mdbip maildb.example.com
+# The update asks for none of them, so it takes their addresses and the port of MySQL from Community Server and installs no Docs here
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -cv 12.9.2.2001 -cpv 3.6.2.555
+# The command line moves the portal to other Docs
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -cv 12.9.2.2002 -cpv 3.6.2.556 -dip other.example.com
+# An image that is asked for is still downloaded
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ids pull -ics false -icp false
 
 scenario external-components-with-secrets
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ids false -dip docs.example.com -js "secret of Docs" -ims false -mip mail.example.com -mysqlmp mail_password -icp false -ies false
+# Community Server of old versions has no JWT settings, the update warns that the Docs do not know its new secret
+[ "$SKIP_SCENARIO" = "true" ] || sed -i '/^DOCUMENT_SERVER_JWT_/d' "$STATE/containers/onlyoffice-community-server/env"
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -cv 12.9.2.2001 -icp false -ies false
+
+# An installation that adds a component to a stopped portal keeps the external hosts and the settings of their databases, also when it names the same hosts again
+scenario added-to-external-components
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -mysqlh db.example.com -mysqlprt 3307 -mysqld portal -mysqlu portal_user -mysqlp user_password -mysqlrp root_password -esh search.example.com -esp 9201 \
+    -ids false -dip docs.example.com -js "secret of Docs" -ims false -mip mail.example.com -mdbip maildb.example.com -mysqlmp mail_password -icp false
+stop_containers
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ims false -mysqlh db.example.com -esh search.example.com -dip docs.example.com
+stop_containers
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -md example.com -mysqlru admin -mysqlmd mail
+[ "$SKIP_SCENARIO" = "true" ] || rm -r "$STATE/containers/onlyoffice-control-panel"
+stop_containers
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ims false
+
+# An update with the same version creates Community Server again for another address of Docs or Mail Server, the name of the Docs container moves the portal to Docs of this host
+scenario moved-by-address
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ids false -dip docs.example.com -js "secret of Docs" -ims false -mip mail.example.com -md example.com -mysqlmp mail_password -icp false -ies false
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -icp false -ies false
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -icp false -ies false -dip other.example.com
+# So do the new settings of the same Docs or Mail Server, the ones that it already has change nothing
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -icp false -ies false -js "secret of other Docs"
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -icp false -ies false -mysqlmp other_password
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -icp false -ies false -js "secret of other Docs" -dip other.example.com -mysqlmp other_password -mip mail.example.com -md example.com
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -icp false -ies false -mip other-mail.example.com
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -icp false -ies false -dip onlyoffice-document-server
+
+# The portal reaches the Docs of this host by an outside address and Mail Server by the address of its container: the update goes on updating both
+scenario local-components-by-address
+run_installer "${HOST_OPTIONS[@]}" "${OLD_VERSIONS[@]}" -dip 192.0.2.10 -md example.com -ies false
+[ "$SKIP_SCENARIO" = "true" ] || sed -i 's/^MAIL_SERVER_API_HOST=.*/MAIL_SERVER_API_HOST=172.18.0.5/' "$STATE/containers/onlyoffice-community-server/env"
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ies false
+# Both containers get a new secret with the same versions too, and both keep the installed one when only one of them is updated
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ies false -js "new secret"
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ies false -ids false -js "secret without Docs"
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ies false -ics false -js "secret without portal"
+
+# Control Panel has replaced the external Docs with a container on this host, Community Server still has their address: the update stays with the container
+scenario docs-from-control-panel
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ids false -dip docs.example.com -js "secret of Docs" -ims false -ies false
+[ "$SKIP_SCENARIO" = "true" ] || { FAKE_DOCKER_STATE="$STATE" "$FAKE_BIN/docker" pull onlyoffice/documentserver-ee:10.0.5; FAKE_DOCKER_STATE="$STATE" "$FAKE_BIN/docker" run -d --name onlyoffice-document-server -e "JWT_SECRET=secret of Docs" onlyoffice/documentserver-ee:10.0.5; } > /dev/null
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -cv 12.9.2.2001 -ies false
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -cv 12.9.2.2001 -ies false -dip docs.example.com
+
+# The Docs container of the portal stays with its old secret after the move, the next update takes the one of the new Docs from Community Server
+scenario moved-to-external-docs
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -js "old secret" -ims false -ies false
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -cv 12.9.2.2001 -dip docs.example.com -js "secret of Docs" -ies false
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -cv 12.9.2.2002 -ies false
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -cv 12.9.2.2002 -ies false -js "new secret of Docs"
+# The unused container of this host has the secret of the external Docs now
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -cv 12.9.2.2002 -ies false -ids false -dip docs.example.com -js "last secret of Docs"
+# An update without Community Server changes only the container of this host
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ies false -ics false -js "secret of the unused Docs"
 
 # The installed Community Server knows the database of the Mail Server on another host
 scenario recreated-community-server

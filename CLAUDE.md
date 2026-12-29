@@ -34,7 +34,7 @@ install-Docker/                   — Parts of install.sh
 common/                           — Scripts shared by the installers
   check-ports.sh                  — Installed-component detection and port checks (ss)
   swap.sh                         — Swap file creation (fallocate, dd fallback)
-  community-server.sh             — Community Server steps: MySQL account migration, god gem, number of nginx workers
+  community-server.sh             — Community Server steps: MySQL password and account migration, god gem, number of nginx workers
   lib.sh                          — Errors, titles, questions, validation, installed packages, services, hardware and port checks
   deb.sh, rpm.sh                  — apt and debconf helpers; repositories, pinned keys, PostgreSQL and documentserver-configure on RPM
   deb-repos.sh                    — MySQL, Node.js and Redis repositories of the DEB installer, exclusion from unattended upgrades
@@ -127,9 +127,9 @@ Supported OS: RHEL 9, CentOS 9 Stream/10, Debian 12/13, Ubuntu 22.04/24.04/26.04
 - Docs images since 10.1 have zstd layers, which Docker before 23.0 cannot unpack: `pull_image` calls `update_docker` before the pull of a numeric Docker Hub version, for any other image when the pull fails with `invalid tar header`. It updates Docker with `--updatedocker true` or a yes in the terminal (`stop_for_docker_update` of each installer stops its containers with data first), otherwise the installer stops and the old container goes on running
 - Three editions: Workspace, Workspace Enterprise, Groups
 - JWT auto-generation if secret not provided
-- Random MySQL passwords for a new database only: `set_mysql_passwords` in `install-Docker/mysql.sh`, `find_mysql_root_password` and `set_mysql_root_password` in `install-RedHat/install-app.sh`; Control Panel has the default password of `mail_admin` built in, so that one stays unless MySQL is open to other hosts
+- Random MySQL passwords for a new database only: `set_mysql_passwords` in `install-Docker/mysql.sh`, `set_new_mysql_password` in `install-Debian/install-preq.sh`, `set_mysql_root_password` in `install-RedHat/install-app.sh`, for an installed MySQL `find_mysql_password` in `common/community-server.sh`; Control Panel has the default password of `mail_admin` built in, so that one stays unless MySQL is open to other hosts
 - `--useasexternalserver true` opens Elasticsearch, which has no password, only together with `--installelasticsearch true`
-- Supports external MySQL, Elasticsearch, Document Server, Mail Server
+- Supports external MySQL, Elasticsearch, Document Server, Mail Server: `read_settings` in `install-Docker/settings.sh` takes their addresses from the installed Community Server, on an update and when an installation adds a component to a stopped portal, so a new `--*ip`, `--*host` or `--*port` option needs a line there and both cases in `tests/docker-args/scenarios.sh`
 
 ## Review Focus
 

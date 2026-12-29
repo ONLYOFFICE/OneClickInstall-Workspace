@@ -27,8 +27,6 @@ install_control_panel() {
 
 run_control_panel() {
     local ARGS=()
-    [ -z "${MAIL_SERVER_API_HOST}" ] || ARGS+=(-e "MAIL_SERVER_EXTERNAL=true")
-    [ -z "${DOCUMENT_SERVER_HOST}" ] || ARGS+=(-e "DOCUMENT_SERVER_EXTERNAL=true")
     [ -z "${CORE_MACHINEKEY}" ] || ARGS+=(-e "${MACHINEKEY_PARAM}=${CORE_MACHINEKEY}")
     ARGS+=(-v "/var/run/docker.sock:/var/run/docker.sock"
            -v "${BASE_DIR}/CommunityServer/data:/app/${PRODUCT}/CommunityServer/data"

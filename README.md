@@ -146,7 +146,7 @@ The Docker installer downloads its parts. To install from image archives on a se
 |------------------|-------------------|----------------|-------------------|
 | `--localscripts` | `true` \| `false` | `false`        | Run local scripts |
 
-The RPM installer also generates the MySQL root password and saves it in `/etc/onlyoffice/communityserver/.private/mysql-root-password`.
+The installer also generates the MySQL root password and saves it in `/etc/onlyoffice/communityserver/.private/mysql-root-password`. For a MySQL that is already installed, pass the login of its administrator in the environment variables `MYSQL_SERVER_USER` (default: `root`) and `MYSQL_SERVER_PASS`; `sudo` passes them on only with `--preserve-env=MYSQL_SERVER_USER,MYSQL_SERVER_PASS`.
 
 ## 💡 Examples
 

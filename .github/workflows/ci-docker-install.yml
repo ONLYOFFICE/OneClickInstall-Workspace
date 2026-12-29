@@ -133,8 +133,10 @@ jobs:
             image=$(docker inspect -f '{{.Config.Image}}' "onlyoffice-$component")
             [[ $image == "onlyoffice/4testing-${component//-/}:"* ]] || { echo "::error::onlyoffice-$component was not updated, it runs $image"; exit 1; }
           done
-          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' onlyoffice-community-server | grep -E "$kept_settings" | sort \
-            | cmp - "$RUNNER_TEMP/settings-before" || { echo "::error::The update changed the settings of Community Server"; exit 1; }
+          # The update may add a setting that the published installer does not know yet
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' onlyoffice-community-server | grep -E "$kept_settings" | sort > "$RUNNER_TEMP/settings-after"
+          changed_settings=$(comm -23 "$RUNNER_TEMP/settings-before" "$RUNNER_TEMP/settings-after" | cut -d = -f 1)
+          [ -z "$changed_settings" ] || { echo "::error::The update changed the settings of Community Server: ${changed_settings//$'\n'/ }"; exit 1; }
 
       - name: Smoke test
         timeout-minutes: 30

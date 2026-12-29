@@ -138,7 +138,7 @@ run_mail_server() {
     # Without a database server the container uses its own one
     if [ -n "${MYSQL_SERVER}" ]; then
         ARGS+=(-e "MYSQL_SERVER=${MYSQL_SERVER}"
-               -e "MYSQL_SERVER_PORT=${MYSQL_PORT}"
+               -e "MYSQL_SERVER_PORT=$(get_mysql_port)"
                -e "MYSQL_ROOT_USER=${MYSQL_ROOT_USER}"
                -e "MYSQL_ROOT_PASSWD=${MYSQL_ROOT_PASSWORD}"
                -e "MYSQL_SERVER_DB_NAME=${MYSQL_MAIL_DATABASE}")

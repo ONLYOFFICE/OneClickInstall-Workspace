@@ -5,9 +5,6 @@ set -e
 # The entry scripts of earlier releases do not load all the shared helpers
 declare -F limit_nginx_workers >/dev/null || { echo "Error: a new version of the installer was released, download it again and start it" >&2; exit 1; }
 
-# The root password that this installer set, readable only by root: a run that follows a failed one needs it, because Community Server does not have it yet
-MYSQL_PASSWORD_FILE="/etc/${package_sysname}/communityserver/.private/mysql-root-password"
-
 update_docs() {
     local INSTALLED_PACKAGE
     INSTALLED_PACKAGE=$(installed_docs_package)
@@ -28,30 +25,20 @@ update_servers() {
     [ "${#PACKAGES[@]}" -eq 0 ] || yum -y update "${PACKAGES[@]}"
 }
 
-# Finds the password that MySQL has from an earlier run: the given one, the saved one or the one that earlier installers set everywhere
-find_mysql_root_password() {
-    local PASSWORD
-    for PASSWORD in "${MYSQL_SERVER_PASS:-}" "$(cat "$MYSQL_PASSWORD_FILE" 2>/dev/null)" "bbThb75KEvbxczk2019!"; do
-        if [ -n "$PASSWORD" ] && mysql_with_password "$PASSWORD" "-u$MYSQL_SERVER_USER" -e ";" >/dev/null 2>&1; then
-            MYSQL_SERVER_PASS="$PASSWORD"
-            return 0
-        fi
-    done
-    return 1
-}
-
 # Replaces the temporary root password that a new MySQL wrote to its log
 set_mysql_root_password() {
-    local TEMPORARY_PASSWORD
+    local TEMPORARY_PASSWORD SAVED_PASSWORD
+    SAVED_PASSWORD=$(read_saved_mysql_password)
     TEMPORARY_PASSWORD=$(grep "temporary password" /var/log/mysqld.log 2>/dev/null | tail -1 | awk '{ print $NF }')
     # The fixed prefix satisfies the password policy of MySQL
     MYSQL_SERVER_PASS="${MYSQL_SERVER_PASS:-Aa1_$(random_string 20)}"
-    install -d -m 700 "$(dirname "$MYSQL_PASSWORD_FILE")"
-    ( umask 077; printf '%s\n' "$MYSQL_SERVER_PASS" > "$MYSQL_PASSWORD_FILE" )
+    save_mysql_password
     # The new password goes through stdin, so no command line shows it
     mysql_with_password "$TEMPORARY_PASSWORD" --connect-expired-password "-u$MYSQL_SERVER_USER" -D mysql \
         <<< "ALTER USER '${MYSQL_SERVER_USER}'@'localhost' IDENTIFIED WITH caching_sha2_password BY '${MYSQL_SERVER_PASS}';" || {
-        rm -f "$MYSQL_PASSWORD_FILE"
+        # The saved password can be right even when the login failed for another reason
+        MYSQL_SERVER_PASS="$SAVED_PASSWORD"
+        if [ -n "$SAVED_PASSWORD" ]; then save_mysql_password; else rm -f "$MYSQL_PASSWORD_FILE"; fi
         die "could not set the MySQL root password. If this MySQL was installed earlier, run the installer again with its root password in the environment variable MYSQL_SERVER_PASS"
     }
     echo "The MySQL root password is saved in ${MYSQL_PASSWORD_FILE}"
@@ -125,7 +112,8 @@ if [ "$COMMUNITY_SERVER_INSTALLED" = "true" ]; then
     migrate_mysql_accounts mysqld
 else
     wait_cmd mysqladmin ping -u root --silent
-    find_mysql_root_password || set_mysql_root_password
+    # Earlier installers set this password everywhere
+    find_mysql_password "bbThb75KEvbxczk2019!" || set_mysql_root_password
 fi
 
 [ "$INSTALLATION_TYPE" = "GROUPS" ] || [ "$DOCUMENT_SERVER_INSTALLED" != "false" ] || install_docs

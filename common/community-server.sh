@@ -30,6 +30,31 @@ community_server_mysql() {
     mysql_with_password "${MYSQL_SERVER_PASS}" -h"${MYSQL_SERVER_HOST}" -u"${MYSQL_SERVER_USER}" "$@"
 }
 
+# The root password that this installer gave MySQL, readable only by root and the portal, which has it in its settings: a run that follows a failed one needs it, because Community Server does not have it yet
+MYSQL_PASSWORD_FILE="/etc/${package_sysname}/communityserver/.private/mysql-root-password"
+
+read_saved_mysql_password() {
+    cat "${MYSQL_PASSWORD_FILE}" 2>/dev/null || true
+}
+
+save_mysql_password() {
+    install -d -m 700 "$(dirname "${MYSQL_PASSWORD_FILE}")"
+    ( umask 077; printf '%s\n' "${MYSQL_SERVER_PASS}" > "${MYSQL_PASSWORD_FILE}" )
+}
+
+# Sets MYSQL_SERVER_PASS to the first password that MySQL accepts: the given one, the saved one or another candidate: find_mysql_password [candidate]...
+find_mysql_password() {
+    local PASSWORD
+    for PASSWORD in "${MYSQL_SERVER_PASS:-}" "$(read_saved_mysql_password)" "$@"; do
+        # Over TCP, as Community Server connects: a socket login of root may accept any password
+        if [ -n "${PASSWORD}" ] && MYSQL_SERVER_PASS="${PASSWORD}" community_server_mysql -e ";" >/dev/null 2>&1; then
+            MYSQL_SERVER_PASS="${PASSWORD}"
+            return 0
+        fi
+    done
+    return 1
+}
+
 # Repeats a command for up to 30 seconds until it succeeds
 wait_cmd() {
     local ATTEMPT

@@ -28,21 +28,13 @@ set_mail_database() {
     MYSQL_MAIL_USER="${MYSQL_MAIL_USER:-mail_admin}"
 }
 
-# On an update restore_settings has already taken the passwords of the installed containers; otherwise the command line wins, then come these containers and the saved passwords. Only a new database gets random ones, an older one without them has the former defaults
+# read_database_settings has already taken the passwords that the portal knows, then come the MySQL container and the saved ones. Only a new database gets random ones, an older one without them has the former defaults
 set_mysql_passwords() {
-    local INSTALLED_HOST DATABASE_FOLDERS=("${BASE_DIR}/mysql/data")
+    local DATABASE_FOLDERS=("${BASE_DIR}/mysql/data")
     pause_xtrace
-    INSTALLED_HOST=$(get_container_env "${COMMUNITY_CONTAINER_NAME}" MYSQL_SERVER_HOST)
-    INSTALLED_HOST="${INSTALLED_HOST:-$(get_container_env "${MAIL_CONTAINER_NAME}" MYSQL_SERVER)}"
-    # The passwords of one database must not reach another host
-    if [ "${MYSQL_HOST:-${INSTALLED_HOST}}" = "${INSTALLED_HOST}" ]; then
-        inherit_setting MYSQL_ROOT_PASSWORD "${COMMUNITY_CONTAINER_NAME}" MYSQL_SERVER_ROOT_PASSWORD
-        inherit_setting MYSQL_ROOT_PASSWORD "${MAIL_CONTAINER_NAME}" MYSQL_ROOT_PASSWD
-        inherit_setting MYSQL_ROOT_PASSWORD "${MYSQL_CONTAINER_NAME}" MYSQL_ROOT_PASSWORD
-        inherit_setting MYSQL_PASSWORD "${COMMUNITY_CONTAINER_NAME}" MYSQL_SERVER_PASS
-    fi
-    # The file has only the passwords of the database that this installer creates
+    # Only the database that this installer creates has the container and the file
     if [ -z "${MYSQL_HOST}" ]; then
+        inherit_setting MYSQL_ROOT_PASSWORD "${MYSQL_CONTAINER_NAME}" MYSQL_ROOT_PASSWORD
         MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-$(get_saved_password root)}"
         MYSQL_PASSWORD="${MYSQL_PASSWORD:-$(get_saved_password "${MYSQL_USER}")}"
         [ -n "${MAIL_SERVER_API_HOST}" ] || MYSQL_MAIL_ROOT_PASSWORD="${MYSQL_MAIL_ROOT_PASSWORD:-$(get_saved_password "${MYSQL_MAIL_USER}")}"
@@ -211,5 +203,14 @@ get_mysql_host() {
         echo "${MYSQL_CONTAINER_NAME}"
     else
         echo "${MYSQL_HOST}"
+    fi
+}
+
+# Prints the port of that database: --mysqlport is only for an external one
+get_mysql_port() {
+    if [ -n "$(get_container_id "${MYSQL_CONTAINER_NAME}")" ]; then
+        echo 3306
+    else
+        echo "${MYSQL_PORT}"
     fi
 }

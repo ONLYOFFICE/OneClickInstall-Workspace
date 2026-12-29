@@ -6,6 +6,16 @@ pull_community_server() {
     pull_component COMMUNITY communityserver "${COMMUNITY_VERSION}"
 }
 
+# An installation can create Community Server again for a new component or setting, only --update or --communityversion changes its version
+keep_community_server_version() {
+    local INSTALLED_IMAGE
+    [ "${INSTALL_COMMUNITY_SERVER}" = "true" ] && [ -z "${COMMUNITY_VERSION}" ] && keeps_installed_container "${COMMUNITY_CONTAINER_NAME}" || return 0
+    INSTALLED_IMAGE=$(get_container_image "${COMMUNITY_CONTAINER_NAME}")
+    # The tag latest and an image without a tag mean the newest release
+    [[ "${INSTALLED_IMAGE}" =~ ^(.+):([0-9][0-9.]*)$ ]] && [ "${BASH_REMATCH[1]}" = "${COMMUNITY_IMAGE_NAME}" ] || return 0
+    COMMUNITY_VERSION="${BASH_REMATCH[2]}"
+}
+
 set_partner_data() {
     [ -n "${PARTNER_DATA_FILE}" ] || return 0
     install_command curl
@@ -33,13 +43,11 @@ install_community_server() {
     set_up_community_server_data
 }
 
-# An update brings another image or moves the database out of the container; an installation adds a component that a new container has to know
+# A new container has to know an added component and other settings of external Docs or Mail Server; an update also brings another image or moves the database out of the container
 community_server_is_outdated() {
-    if [ "${UPDATE}" = "true" ]; then
-        [ "${MOVE_COMMUNITY_SERVER_DATABASE}" = "true" ] || needs_replacement "${COMMUNITY_CONTAINER_NAME}" "${COMMUNITY_IMAGE_NAME}" "${COMMUNITY_VERSION}"
-    else
-        [ "${RESTART_COMMUNITY_SERVER}" = "true" ]
-    fi
+    [ "${RESTART_COMMUNITY_SERVER}" != "true" ] || return 0
+    [ "${UPDATE}" = "true" ] || return 1
+    [ "${MOVE_COMMUNITY_SERVER_DATABASE}" = "true" ] || needs_replacement "${COMMUNITY_CONTAINER_NAME}" "${COMMUNITY_IMAGE_NAME}" "${COMMUNITY_VERSION}"
 }
 
 stop_community_server_services() {
@@ -96,6 +104,7 @@ add_database_settings() {
         ARGS+=(-e "MYSQL_SERVER_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}"
                -e "MYSQL_SERVER_DB_NAME=${MYSQL_DATABASE}"
                -e "MYSQL_SERVER_HOST=${MYSQL_SERVER}"
+               -e "MYSQL_SERVER_PORT=$(get_mysql_port)"
                -e "MYSQL_SERVER_USER=${MYSQL_USER}"
                -e "MYSQL_SERVER_PASS=${MYSQL_PASSWORD}")
     fi
@@ -114,7 +123,7 @@ add_mail_settings() {
         ARGS+=(-e "MAIL_SERVER_API_HOST=${MAIL_CONTAINER_NAME}"
                -e "MAIL_SERVER_DB_HOST=${MYSQL_SERVER}"
                -e "MAIL_SERVER_DB_NAME=${MYSQL_MAIL_DATABASE}"
-               -e "MAIL_SERVER_DB_PORT=${MYSQL_PORT}"
+               -e "MAIL_SERVER_DB_PORT=$(get_mysql_port)"
                -e "MAIL_SERVER_DB_USER=${MYSQL_ROOT_USER}"
                -e "MAIL_SERVER_DB_PASS=${MYSQL_ROOT_PASSWORD}")
     else

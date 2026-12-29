@@ -56,9 +56,14 @@ set_document_version_limit() {
     ! version_at_least "${COMMUNITY_VERSION_NEEDS_DOCSERVICE_PORT}" "${BASH_REMATCH[2]}" || DOCUMENT_VERSION_LIMIT="${DOCUMENT_VERSION_BELOW}"
 }
 
+# New JWT settings reach the installed container only when an update creates it again
+document_server_is_outdated() {
+    [ "${REPLACE_DOCUMENT_SERVER}" = "true" ] || component_is_outdated DOCUMENT
+}
+
 check_document_server() {
     [ -n "$(get_container_id "${DOCUMENT_CONTAINER_NAME}")" ] || RESTART_COMMUNITY_SERVER="true"
-    ! component_is_outdated DOCUMENT || check_data_folder "${DOCUMENT_CONTAINER_NAME}" "${BASE_DIR}/DocumentServer/data:/var/www/${PRODUCT}/Data"
+    ! document_server_is_outdated || check_data_folder "${DOCUMENT_CONTAINER_NAME}" "${BASE_DIR}/DocumentServer/data:/var/www/${PRODUCT}/Data"
 }
 
 install_document_server() {
@@ -69,7 +74,7 @@ install_document_server() {
         ACTIVATE_COMMUNITY_SERVER_TRIAL="true"
     fi
     if [ -n "${DOCUMENT_SERVER_ID}" ]; then
-        if ! component_is_outdated DOCUMENT; then
+        if ! document_server_is_outdated; then
             start_installed_container "ONLYOFFICE DOCUMENT SERVER" "${DOCUMENT_SERVER_ID}"
             return
         fi

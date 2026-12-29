@@ -34,16 +34,60 @@ add_nginx_repo() {
     echo "deb [signed-by=/usr/share/keyrings/nginx.gpg] https://nginx.org/packages/$DIST/ $NGINX_CODENAME nginx" | tee /etc/apt/sources.list.d/nginx.list
 }
 
-# Prepares a new MySQL: its repository, root password and the MYSQL_SERVER_* settings that install-app.sh passes to the packages
+# Prints the answer that debconf has to a question, or nothing: get_debconf_answer <question>
+get_debconf_answer() {
+    echo "GET $1" | debconf-communicate 2>/dev/null | awk '$1 == 0 { sub(/^0 ?/, ""); print }'
+}
+
+# Finds the password of the installed MySQL; earlier installers left it only in debconf
+find_installed_mysql_password() {
+    start_services mysql
+    find_mysql_password "$(get_debconf_answer mysql-server/root_password)" "$(get_debconf_answer "${package_sysname}-communityserver/db-pwd")" || die "${MYSQL_SERVER_USER} cannot log in to MySQL at ${MYSQL_SERVER_HOST}. Run the installer again with --update true and the login of a MySQL administrator in the environment variables MYSQL_SERVER_USER and MYSQL_SERVER_PASS. The account needs a password: Community Server connects over TCP, where auth_socket does not work"
+}
+
+# Sets the root password of the MySQL that install_dependencies installs
+set_new_mysql_password() {
+    MYSQL_SERVER_PASS=${MYSQL_SERVER_PASS:-"$(read_saved_mysql_password)"}
+    MYSQL_SERVER_PASS=${MYSQL_SERVER_PASS:-"$(get_debconf_answer mysql-server/root_password)"}
+    if [ -z "$MYSQL_SERVER_PASS" ] && [ -d /var/lib/mysql/mysql ] && [ "$COMMUNITY_SERVER_INSTALLED" != "true" ]; then
+        die "/var/lib/mysql holds databases of an earlier MySQL or MariaDB. Run the installer again with the root password of that MySQL in the environment variable MYSQL_SERVER_PASS, or move this folder away to start with a new database"
+    fi
+    MYSQL_SERVER_PASS=${MYSQL_SERVER_PASS:-"$(random_string 12)"}
+    # The package does not change the password of databases that are already there, so a wrong one must not replace the saved one
+    [ ! -d /var/lib/mysql/mysql ] || return 0
+    save_mysql_password
+    echo "The MySQL root password is saved in ${MYSQL_PASSWORD_FILE}"
+}
+
+# Passes the MySQL settings to a package before its installation: preseed_mysql_connection <package>
+preseed_mysql_connection() {
+    set_debconf "$1" "$1/db-host" string "$MYSQL_SERVER_HOST"
+    set_debconf "$1" "$1/db-user" string "$MYSQL_SERVER_USER"
+    set_debconf "$1" "$1/db-pwd" password "$MYSQL_SERVER_PASS"
+    set_debconf "$1" "$1/db-name" string "$MYSQL_SERVER_DB_NAME"
+}
+
+# Fills the MySQL settings that were not given: set_mysql_defaults [user] [database]
+set_mysql_defaults() {
+    MYSQL_SERVER_USER=${MYSQL_SERVER_USER:-"${1:-root}"}
+    MYSQL_SERVER_DB_NAME=${MYSQL_SERVER_DB_NAME:-"${2:-$package_sysname}"}
+}
+
+# Prepares MySQL and the MYSQL_SERVER_* settings that install-app.sh passes to the packages; it reads those of an installed Community Server itself
 setup_mysql() {
-    if dependency_installed 'mysql-server*' >/dev/null; then
+    local PORTAL="${package_sysname}-communityserver"
+    if dependency_installed 'mysql-server*' >/dev/null || package_installed mysql-community-server; then
         upgrade_mysql_repo
+        [ "$COMMUNITY_SERVER_INSTALLED" != "true" ] || return 0
+        # The next apt-get install configures a Community Server that a failed run left half-configured, so it keeps its user and database
+        set_mysql_defaults "$(get_debconf_answer "$PORTAL/db-user")" "$(get_debconf_answer "$PORTAL/db-name")"
+        find_installed_mysql_password
+        preseed_mysql_connection "$PORTAL"
         return 0
     fi
 
-    MYSQL_SERVER_DB_NAME=${MYSQL_SERVER_DB_NAME:-"${package_sysname}"}
-    MYSQL_SERVER_USER=${MYSQL_SERVER_USER:-"root"}
-    MYSQL_SERVER_PASS=${MYSQL_SERVER_PASS:-"$(random_string 12)"}
+    set_mysql_defaults
+    set_new_mysql_password
     add_mysql_repo
     preseed_mysql_root_password "$MYSQL_SERVER_PASS"
 }
@@ -143,4 +187,6 @@ install_certbot
 install_god
 add_mono_repo
 install_dependencies
+# With a password that MySQL refuses, Community Server would stay half-configured
+[ "$COMMUNITY_SERVER_INSTALLED" = "true" ] || find_installed_mysql_password
 exclude_from_auto_upgrades mono-complete mono-webserver-hyperfastcgi "dotnet-*" "aspnetcore-*" elasticsearch redis-server rabbitmq-server

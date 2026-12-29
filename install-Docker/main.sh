@@ -85,6 +85,7 @@ set_up_components() {
 }
 
 start_installation() {
+    local KEEP_DOCS_EXTERNAL="true" INSTALLED_DOCS_HOST
     ! is_macos || die "Not supported OS"
     root_checking
 
@@ -105,9 +106,17 @@ start_installation() {
     set_partner_data
     create_network "${NETWORK}"
 
-    read_settings
     # An update does not add Mail Server to a portal without it
     [ "${UPDATE}" != "true" ] || [ -n "$(get_container_id "${MAIL_CONTAINER_NAME}")" ] || INSTALL_MAIL_SERVER="false"
+    # Only an installation with a new --documentserverip adds Docs of this host to a portal with an external address of Docs
+    INSTALLED_DOCS_HOST=$(get_external_docs_host)
+    [ "${UPDATE}" = "true" ] || [ "${DOCUMENT_SERVER_HOST:-${INSTALLED_DOCS_HOST}}" = "${INSTALLED_DOCS_HOST}" ] || KEEP_DOCS_EXTERNAL="false"
+    read_settings
+    keep_community_server_version
+    if [ "${KEEP_DOCS_EXTERNAL}" = "true" ] && [ "${INSTALL_DOCUMENT_SERVER}" = "true" ] && [ -n "${DOCUMENT_SERVER_HOST}" ] && [ -z "$(get_container_id "${DOCUMENT_CONTAINER_NAME}")" ]; then
+        INSTALL_DOCUMENT_SERVER="false"
+        echo "The portal uses ONLYOFFICE Docs at ${DOCUMENT_SERVER_HOST}, no Docs are installed on this host. To move it to Docs here, add --documentserverip ${DOCUMENT_CONTAINER_NAME}"
+    fi
     set_up_components
 
     warn_about_open_servers

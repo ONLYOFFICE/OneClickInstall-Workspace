@@ -9,22 +9,17 @@ reconfigure_community_server() {
     dpkg-reconfigure "${package_sysname}-communityserver"
 }
 
-# Prints the answer that the installed Docs package has to a question, or nothing: get_docs_answer <question>
-get_docs_answer() {
-    echo "GET $DS_COMMON_NAME/$1" | debconf-communicate 2>/dev/null | awk '$1 == 0 { sub(/^0 ?/, ""); print }'
-}
-
 # Installs another edition of Docs with the settings of the installed one: replace_docs_package <installed package> <new package>
 replace_docs_package() {
     debconf-get-selections | grep "^$1[[:space:]]" | sed "s/^$1/$2/" | debconf-set-selections
 
     if [ "$INSTALLATION_TYPE" = "WORKSPACE_ENTERPRISE" ]; then
         # Keep the database settings the installed documentserver already has and fall back to the defaults only without them
-        DS_DB_NAME=${DS_DB_NAME:-$(get_docs_answer db-name)}
-        DS_DB_USER=${DS_DB_USER:-$(get_docs_answer db-user)}
-        DS_DB_HOST=${DS_DB_HOST:-$(get_docs_answer db-host)}
+        DS_DB_NAME=${DS_DB_NAME:-$(get_debconf_answer "$DS_COMMON_NAME/db-name")}
+        DS_DB_USER=${DS_DB_USER:-$(get_debconf_answer "$DS_COMMON_NAME/db-user")}
+        DS_DB_HOST=${DS_DB_HOST:-$(get_debconf_answer "$DS_COMMON_NAME/db-host")}
         DS_DB_HOST=${DS_DB_HOST:-localhost}
-        DS_DB_PWD=${DS_DB_PWD:-$(get_docs_answer db-pwd)}
+        DS_DB_PWD=${DS_DB_PWD:-$(get_debconf_answer "$DS_COMMON_NAME/db-pwd")}
         DS_DB_PWD=${DS_DB_PWD:-$DS_COMMON_NAME}
 
         # The documentserver-ee postinst only connects to PostgreSQL, so the role and the database must exist before it
@@ -70,13 +65,17 @@ update_community_server() {
     fi
 }
 
-install_docs() {
-    local DOCS_PACKAGE
-    DOCS_PACKAGE=$(docs_package_name "$INSTALLATION_TYPE")
-    # install_community_server passes the same JWT settings to its package, and Docs keeps those of its local.json from an earlier installation
+# Sets the JWT settings that Docs and Community Server share; Docs keeps those of its local.json from an earlier installation
+set_jwt_settings() {
     DS_JWT_ENABLED=${DS_JWT_ENABLED:-true}
     DS_JWT_SECRET=$(docs_jwt_secret)
     DS_JWT_HEADER=$(docs_jwt_header)
+}
+
+install_docs() {
+    local DOCS_PACKAGE
+    DOCS_PACKAGE=$(docs_package_name "$INSTALLATION_TYPE")
+    set_jwt_settings
 
     set_debconf "$DOCS_PACKAGE" "$DS_COMMON_NAME/ds-port" string "${DS_PORT:-8083}"
     preseed_docs_jwt "$DOCS_PACKAGE"
@@ -97,16 +96,13 @@ install_control_panel() {
     apt_get install -yq "${package_sysname}-controlpanel"
 }
 
-# Passes the MySQL settings to a package before its installation: preseed_mysql_connection <package>
-preseed_mysql_connection() {
-    set_debconf "$1" "$1/db-host" string "$MYSQL_SERVER_HOST"
-    set_debconf "$1" "$1/db-user" string "$MYSQL_SERVER_USER"
-    set_debconf "$1" "$1/db-pwd" password "$MYSQL_SERVER_PASS"
-    set_debconf "$1" "$1/db-name" string "$MYSQL_SERVER_DB_NAME"
-}
-
 install_community_server() {
     local PACKAGE="${package_sysname}-communityserver"
+    if [ "$DOCUMENT_SERVER_INSTALLED" = "true" ]; then
+        # get_saved_config_value prints no booleans, and debconf does not know a later change of local.json
+        DS_JWT_ENABLED=${DS_JWT_ENABLED:-"$(node -p 'require(process.argv[1]).services?.CoAuthoring?.token?.enable?.browser ?? ""' "/etc/${package_sysname}/documentserver/local.json" 2>/dev/null || true)"}
+        set_jwt_settings
+    fi
     set_debconf "$PACKAGE" "$PACKAGE/ds-jwt-enabled" boolean "$DS_JWT_ENABLED"
     # The package declares the secret as a string
     set_debconf "$PACKAGE" "$PACKAGE/ds-jwt-secret" string "$DS_JWT_SECRET"
