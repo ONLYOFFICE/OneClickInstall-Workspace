@@ -194,6 +194,7 @@ install_dependencies() {
 
     yum versionlock mono-complete
     package_installed elasticsearch || yum install -y elasticsearch-7.16.3-1
+    extend_elasticsearch_timeout
     install_god_gem
 
     # Remove default-authentication-plugin from MySQL config — option removed in MySQL 8.4, causes startup failure

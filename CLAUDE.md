@@ -34,7 +34,7 @@ install-Docker/                   — Parts of install.sh
 common/                           — Scripts shared by the installers
   check-ports.sh                  — Installed-component detection and port checks (ss)
   swap.sh                         — Swap file creation (fallocate, dd fallback)
-  community-server.sh             — Community Server steps: MySQL password and account migration, god gem, number of nginx workers
+  community-server.sh             — Community Server steps: MySQL password and account migration, god gem, start timeout of Elasticsearch, number of nginx workers
   lib.sh                          — Errors, titles, questions, validation, installed packages, services, hardware and port checks
   deb.sh, rpm.sh                  — apt and debconf helpers; repositories, pinned keys, PostgreSQL and documentserver-configure on RPM
   deb-repos.sh                    — MySQL, Node.js and Redis repositories of the DEB installer, exclusion from unattended upgrades

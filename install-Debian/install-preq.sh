@@ -175,6 +175,8 @@ install_dependencies() {
 
 print_title "INSTALL PREREQUISITES"
 
+# Before the apt-get commands below: an install configures a Community Server that a failed run left half-configured, which starts Elasticsearch
+extend_elasticsearch_timeout
 locale-gen en_US.UTF-8
 [ "$DIST" != "ubuntu" ] || add_redis_repo
 add_dotnet_repo

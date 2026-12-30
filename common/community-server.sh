@@ -120,6 +120,14 @@ install_god_gem() {
     command -v god >/dev/null 2>&1 || gem install --bindir /usr/bin "$(ruby -e 'puts RUBY_VERSION > "3" ? "resurrected_god" : "god"')" --no-document
 }
 
+# Gives Elasticsearch 15 minutes to start, as its packages do since 7.17.8: 7.16.3 has 75 seconds, and on a slow host systemd stops it before it is ready. A later drop-in, such as override.conf of systemctl edit, still wins
+extend_elasticsearch_timeout() {
+    local DROP_IN_DIR="/etc/systemd/system/elasticsearch.service.d"
+    mkdir -p "${DROP_IN_DIR}"
+    printf '%s\n' "[Service]" "TimeoutStartSec=900" > "${DROP_IN_DIR}/10-startup-timeout.conf"
+    systemctl daemon-reload
+}
+
 # Gives nginx a worker per CPU core and as many connections as open files, unless the environment has other numbers
 limit_nginx_workers() {
     sed -i -e "s/^worker_processes.*/worker_processes ${NGINX_WORKER_PROCESSES:-$(grep -c processor /proc/cpuinfo)};/" \
