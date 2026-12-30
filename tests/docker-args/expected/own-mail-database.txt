@@ -70,6 +70,21 @@ docker run \
     onlyoffice/communityserver:12.8.0.1971
 exit code: 0
 
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.8.0.1971 -dv 10.0.0 -cpv 3.5.5.549 -mv 1.6.75 -u true -ids false -icp false -ies false
+docker start id-onlyoffice-mail-server
+docker exec \
+    -i onlyoffice-mysql-server \
+    mysql \
+    -u root \
+    -pmy-secret-pw \
+    -s \
+    -N \
+    -e show databases;
+docker start onlyoffice-mail-server
+docker exec onlyoffice-mail-server service mysqld start
+docker start id-onlyoffice-community-server
+exit code: 0
+
 $ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -ids false -icp false -ies false
 docker pull onlyoffice/mailserver:1.6.76
 docker pull onlyoffice/communityserver:12.9.2.2000

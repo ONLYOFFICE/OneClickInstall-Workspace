@@ -73,6 +73,7 @@ install_mail_server() {
         fi
         if ! mail_server_is_outdated; then
             start_installed_container "ONLYOFFICE MAIL SERVER" "${MAIL_SERVER_ID}"
+            ! mail_server_has_database || start_old_mail_server || report_failed_start "ONLYOFFICE MAIL SERVER"
             return
         fi
         MAIL_DOMAIN_NAME=$(get_mail_domain)
@@ -170,8 +171,8 @@ move_mail_server_database() {
     done
     [ -n "${DATABASES}" ] || { echo "the databases of ${MAIL_CONTAINER_NAME} could not be read, pass the password of ${MYSQL_ROOT_USER} there with --mysqlmailpassword" >&2; return 1; }
     if ! grep -qxF -- "${MYSQL_MAIL_DATABASE}" <<< "${DATABASES}"; then
-        echo "${MYSQL_MAIL_DATABASE} database does not exist in ${MAIL_CONTAINER_NAME}"
-        return
+        echo "${MYSQL_MAIL_DATABASE} database does not exist in ${MAIL_CONTAINER_NAME}, check --mysqlmaildatabase" >&2
+        return 1
     fi
     echo "copying the ${MYSQL_MAIL_DATABASE} database from ${MAIL_CONTAINER_NAME} to ${MYSQL_CONTAINER_NAME}"
     touch "${MAIL_DATABASE_COPY_FILE}" || return 1

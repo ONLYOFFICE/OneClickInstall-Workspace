@@ -13,9 +13,11 @@ stop_containers() {
     for CONTAINER in "$STATE"/containers/*; do FAKE_DOCKER_STATE="$STATE" "$FAKE_BIN/docker" stop "${CONTAINER##*/}" > /dev/null; done
 }
 
-# Makes the installed Mail Server one that has the database in its own container
+# Makes the installed Mail Server one that has the database in its own container, Community Server knows this address
 forget_mail_database_server() {
-    [ "$SKIP_SCENARIO" = "true" ] || sed -i '/^MYSQL_/d' "$STATE/containers/onlyoffice-mail-server/env"
+    [ "$SKIP_SCENARIO" = "false" ] || return 0
+    sed -i '/^MYSQL_/d' "$STATE/containers/onlyoffice-mail-server/env"
+    sed -i 's/^MAIL_SERVER_DB_HOST=.*/MAIL_SERVER_DB_HOST=onlyoffice-mail-server/' "$STATE/containers/onlyoffice-community-server/env"
 }
 
 # Adds the users of the created database to the result of the scenario
@@ -61,7 +63,7 @@ run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -md example.com
 forget_mail_database_server
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true
 
-# The container with the only copy of the mail database stays when the database cannot be copied, and Community Server goes on using it; it starts for the copy when it was stopped. The next update makes the copy again
+# The container with the only copy of the mail database stays when the database cannot be copied, and Community Server stays as it was; a stopped container starts for the copy. The next update makes the copy again, and Community Server that it leaves out gets the new address from the one after it
 scenario failed-mail-database-copy
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ids false -icp false -ies false -md example.com
 forget_mail_database_server
@@ -69,12 +71,15 @@ forget_mail_database_server
 stop_containers
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ids false -icp false -ies false
 [ "$SKIP_SCENARIO" = "true" ] || rm "$STATE/containers/onlyoffice-mail-server/dump-fails"
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ids false -icp false -ies false -ics false
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ids false -icp false -ies false
 
-# Control Panel of a portal with an external database installs Mail Server with its own one, the update cannot copy it there and leaves this container
+# Control Panel of a portal with an external database installs Mail Server with its own one, the update cannot copy it there and leaves this container; its database starts together with it
 scenario own-mail-database
 run_installer "${HOST_OPTIONS[@]}" "${OLD_VERSIONS[@]}" -ids false -icp false -ies false -md example.com -mysqlh db.example.com
 forget_mail_database_server
+stop_containers
+run_installer "${HOST_OPTIONS[@]}" "${OLD_VERSIONS[@]}" -u true -ids false -icp false -ies false
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ids false -icp false -ies false
 
 # Community Server is created again to know the added component

@@ -134,7 +134,7 @@ Warning: onlyoffice-mail-server is not updated, because its database could not b
 Error: some ONLYOFFICE components failed to start, see the messages above
 exit code: 1
 
-$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -ids false -icp false -ies false
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -ids false -icp false -ies false -ics false
 docker restart id-onlyoffice-mysql-server
 docker exec onlyoffice-mysql-server mysqladmin \
     -h 127.0.0.1 \
@@ -204,6 +204,11 @@ docker run \
     -v /app/onlyoffice/MailServer/logs:/var/log \
     -h example.com \
     onlyoffice/mailserver:1.6.76
+exit code: 0
+
+$ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -ids false -icp false -ies false
+docker restart id-onlyoffice-mysql-server
+docker start id-onlyoffice-mail-server
 docker cp onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /app/onlyoffice/CommunityServer/data/
 docker exec onlyoffice-community-server service god stop
 docker exec onlyoffice-community-server service mysql stop

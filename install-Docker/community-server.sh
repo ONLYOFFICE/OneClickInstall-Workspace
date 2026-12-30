@@ -47,7 +47,14 @@ install_community_server() {
 community_server_is_outdated() {
     [ "${RESTART_COMMUNITY_SERVER}" != "true" ] || return 0
     [ "${UPDATE}" = "true" ] || return 1
-    [ "${MOVE_COMMUNITY_SERVER_DATABASE}" = "true" ] || [ "${MOVE_MAIL_SERVER_DATABASE}" = "true" ] || needs_replacement "${COMMUNITY_CONTAINER_NAME}" "${COMMUNITY_IMAGE_NAME}" "${COMMUNITY_VERSION}"
+    [ "${MOVE_COMMUNITY_SERVER_DATABASE}" = "true" ] || [ "${MOVE_MAIL_SERVER_DATABASE}" = "true" ] || mail_database_address_changed ||
+        needs_replacement "${COMMUNITY_CONTAINER_NAME}" "${COMMUNITY_IMAGE_NAME}" "${COMMUNITY_VERSION}"
+}
+
+# Succeeds when an earlier update has moved the database of Mail Server, but has not replaced Community Server
+mail_database_address_changed() {
+    [ -n "$(get_container_env "${MAIL_CONTAINER_NAME}" MYSQL_SERVER)" ] &&
+        [ "$(get_container_env "${COMMUNITY_CONTAINER_NAME}" MAIL_SERVER_DB_HOST)" != "$(get_mysql_host)" ]
 }
 
 # The default branding is kept in the data folder while the container is replaced; docker cp works with a container that does not run, docker exec does not
