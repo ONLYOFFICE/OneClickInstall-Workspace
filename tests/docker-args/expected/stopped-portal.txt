@@ -138,10 +138,6 @@ docker run \
     -v /app/onlyoffice/CommunityServer/logs:/var/log/onlyoffice \
     -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/DocumentServerData \
     onlyoffice/communityserver:12.8.0.1971
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c [ -d /var/www/onlyoffice/Data/partnerdata ] && cp /var/www/onlyoffice/Data/partnerdata/* /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/onlyoffice/Data/partnerdata
 docker exec id-onlyoffice-document-server id \
     -u ds
 docker exec id-onlyoffice-community-server chown \
@@ -159,10 +155,7 @@ docker start id-onlyoffice-elasticsearch
 docker start id-onlyoffice-document-server
 docker start id-onlyoffice-mail-server
 docker start id-onlyoffice-control-panel
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c cp -rf /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /var/www/onlyoffice/Data/
+docker cp onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /app/onlyoffice/CommunityServer/data/
 docker exec onlyoffice-community-server service god stop
 docker exec onlyoffice-community-server service mysql stop
 docker stop onlyoffice-community-server
@@ -211,10 +204,7 @@ docker run \
     -v /app/onlyoffice/CommunityServer/logs:/var/log/onlyoffice \
     -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/DocumentServerData \
     onlyoffice/communityserver:12.9.2.2000
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c [ -d /var/www/onlyoffice/Data/partnerdata ] && cp /var/www/onlyoffice/Data/partnerdata/* /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/onlyoffice/Data/partnerdata
+docker cp /app/onlyoffice/CommunityServer/data/partnerdata onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/
 docker exec id-onlyoffice-document-server id \
     -u ds
 docker exec id-onlyoffice-community-server chown \

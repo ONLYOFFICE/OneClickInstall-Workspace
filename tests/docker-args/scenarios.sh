@@ -32,6 +32,18 @@ run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -cv 12.8.0.1971 -md exam
 stop_containers
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true
 
+# The new container of Community Server does not start: it gets the default branding of the old one all the same
+scenario failed-start-of-update
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -cv 12.8.0.1971 -ims false -icp false
+FAKE_DOCKER_FAIL_RUN="onlyoffice-community-server"
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ims false -icp false
+
+# The default branding cannot be copied, for example without free space: the update goes on with a warning
+scenario failed-copy
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -cv 12.8.0.1971 -ims false -icp false
+[ "$SKIP_SCENARIO" = "true" ] || touch "$STATE/containers/onlyoffice-community-server/copy-fails"
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ims false -icp false
+
 # Community Server that could not start on a taken port gets another one
 scenario stopped-portal-new-port
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -cv 12.8.0.1971 -ims false -icp false

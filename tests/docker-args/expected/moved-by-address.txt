@@ -56,27 +56,16 @@ docker run \
     -v /app/onlyoffice/CommunityServer/logs:/var/log/onlyoffice \
     -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/DocumentServerData \
     onlyoffice/communityserver:12.9.2.2000
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c [ -d /var/www/onlyoffice/Data/partnerdata ] && cp /var/www/onlyoffice/Data/partnerdata/* /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/onlyoffice/Data/partnerdata
 exit code: 0
 
 $ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -icp false -ies false
 docker restart id-onlyoffice-mysql-server
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c cp -rf /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /var/www/onlyoffice/Data/
 docker start id-onlyoffice-community-server
 exit code: 0
 
 $ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -icp false -ies false -dip other.example.com
 docker restart id-onlyoffice-mysql-server
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c cp -rf /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /var/www/onlyoffice/Data/
+docker cp onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /app/onlyoffice/CommunityServer/data/
 docker exec onlyoffice-community-server service god stop
 docker exec onlyoffice-community-server service mysql stop
 docker stop onlyoffice-community-server
@@ -120,19 +109,13 @@ docker run \
     -v /app/onlyoffice/CommunityServer/logs:/var/log/onlyoffice \
     -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/DocumentServerData \
     onlyoffice/communityserver:12.9.2.2000
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c [ -d /var/www/onlyoffice/Data/partnerdata ] && cp /var/www/onlyoffice/Data/partnerdata/* /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/onlyoffice/Data/partnerdata
+docker cp /app/onlyoffice/CommunityServer/data/partnerdata onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/
 Warning: Community Server keeps its JWT secret: pass the one of ONLYOFFICE Docs at other.example.com with --jwtsecret when those have another one
 exit code: 0
 
 $ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -icp false -ies false -js secret of other Docs
 docker restart id-onlyoffice-mysql-server
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c cp -rf /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /var/www/onlyoffice/Data/
+docker cp onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /app/onlyoffice/CommunityServer/data/
 docker exec onlyoffice-community-server service god stop
 docker exec onlyoffice-community-server service mysql stop
 docker stop onlyoffice-community-server
@@ -176,18 +159,12 @@ docker run \
     -v /app/onlyoffice/CommunityServer/logs:/var/log/onlyoffice \
     -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/DocumentServerData \
     onlyoffice/communityserver:12.9.2.2000
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c [ -d /var/www/onlyoffice/Data/partnerdata ] && cp /var/www/onlyoffice/Data/partnerdata/* /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/onlyoffice/Data/partnerdata
+docker cp /app/onlyoffice/CommunityServer/data/partnerdata onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/
 exit code: 0
 
 $ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -icp false -ies false -mysqlmp other_password
 docker restart id-onlyoffice-mysql-server
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c cp -rf /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /var/www/onlyoffice/Data/
+docker cp onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /app/onlyoffice/CommunityServer/data/
 docker exec onlyoffice-community-server service god stop
 docker exec onlyoffice-community-server service mysql stop
 docker stop onlyoffice-community-server
@@ -231,27 +208,17 @@ docker run \
     -v /app/onlyoffice/CommunityServer/logs:/var/log/onlyoffice \
     -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/DocumentServerData \
     onlyoffice/communityserver:12.9.2.2000
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c [ -d /var/www/onlyoffice/Data/partnerdata ] && cp /var/www/onlyoffice/Data/partnerdata/* /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/onlyoffice/Data/partnerdata
+docker cp /app/onlyoffice/CommunityServer/data/partnerdata onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/
 exit code: 0
 
 $ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -icp false -ies false -js secret of other Docs -dip other.example.com -mysqlmp other_password -mip mail.example.com -md example.com
 docker restart id-onlyoffice-mysql-server
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c cp -rf /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /var/www/onlyoffice/Data/
 docker start id-onlyoffice-community-server
 exit code: 0
 
 $ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -icp false -ies false -mip other-mail.example.com
 docker restart id-onlyoffice-mysql-server
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c cp -rf /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /var/www/onlyoffice/Data/
+docker cp onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /app/onlyoffice/CommunityServer/data/
 docker exec onlyoffice-community-server service god stop
 docker exec onlyoffice-community-server service mysql stop
 docker stop onlyoffice-community-server
@@ -294,10 +261,7 @@ docker run \
     -v /app/onlyoffice/CommunityServer/logs:/var/log/onlyoffice \
     -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/DocumentServerData \
     onlyoffice/communityserver:12.9.2.2000
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c [ -d /var/www/onlyoffice/Data/partnerdata ] && cp /var/www/onlyoffice/Data/partnerdata/* /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/onlyoffice/Data/partnerdata
+docker cp /app/onlyoffice/CommunityServer/data/partnerdata onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/
 Warning: Community Server connects to the database of Mail Server at other-mail.example.com with the default password. If the installation there has generated another one, pass it with --mysqlmailpassword
 exit code: 0
 
@@ -320,10 +284,7 @@ docker run \
     -v /app/onlyoffice/DocumentServer/fonts:/usr/share/fonts/truetype/custom \
     -v /app/onlyoffice/DocumentServer/forgotten:/var/lib/onlyoffice/documentserver/App_Data/cache/files/forgotten \
     onlyoffice/documentserver-ee:10.0.5
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c cp -rf /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /var/www/onlyoffice/Data/
+docker cp onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /app/onlyoffice/CommunityServer/data/
 docker exec onlyoffice-community-server service god stop
 docker exec onlyoffice-community-server service mysql stop
 docker stop onlyoffice-community-server
@@ -366,10 +327,7 @@ docker run \
     -v /app/onlyoffice/CommunityServer/logs:/var/log/onlyoffice \
     -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/DocumentServerData \
     onlyoffice/communityserver:12.9.2.2000
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c [ -d /var/www/onlyoffice/Data/partnerdata ] && cp /var/www/onlyoffice/Data/partnerdata/* /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/onlyoffice/Data/partnerdata
+docker cp /app/onlyoffice/CommunityServer/data/partnerdata onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/
 docker exec id-onlyoffice-document-server id \
     -u ds
 docker exec id-onlyoffice-community-server chown \

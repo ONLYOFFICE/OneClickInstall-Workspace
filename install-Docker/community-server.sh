@@ -31,7 +31,6 @@ install_community_server() {
     local COMMUNITY_SERVER_ID
     COMMUNITY_SERVER_ID=$(get_container_id "${COMMUNITY_CONTAINER_NAME}")
     if [ -n "${COMMUNITY_SERVER_ID}" ]; then
-        docker exec -d "${COMMUNITY_CONTAINER_NAME}" bash -c "cp -rf /var/www/${PRODUCT}/WebStudio/App_Data/static/partnerdata /var/www/${PRODUCT}/Data/"
         if ! community_server_is_outdated; then
             [ "${ACTIVATE_COMMUNITY_SERVER_TRIAL}" != "true" ] || docker restart "${COMMUNITY_CONTAINER_NAME}"
             start_installed_container "ONLYOFFICE COMMUNITY SERVER" "${COMMUNITY_SERVER_ID}"
@@ -40,6 +39,7 @@ install_community_server() {
         remove_community_server
     fi
     run_community_server
+    restore_partner_data
     set_up_community_server_data
 }
 
@@ -48,6 +48,24 @@ community_server_is_outdated() {
     [ "${RESTART_COMMUNITY_SERVER}" != "true" ] || return 0
     [ "${UPDATE}" = "true" ] || return 1
     [ "${MOVE_COMMUNITY_SERVER_DATABASE}" = "true" ] || needs_replacement "${COMMUNITY_CONTAINER_NAME}" "${COMMUNITY_IMAGE_NAME}" "${COMMUNITY_VERSION}"
+}
+
+# The default branding is kept in the data folder while the container is replaced; docker cp works with a container that does not run, docker exec does not
+save_partner_data() {
+    docker cp "${COMMUNITY_CONTAINER_NAME}:/var/www/${PRODUCT}/WebStudio/App_Data/static/partnerdata" "${BASE_DIR}/CommunityServer/data/" ||
+        warn "the new container of ONLYOFFICE Community Server does not get the default branding of the old one"
+}
+
+# docker cp keeps the owner of the files, so they get the one that the folder has in the new container: Community Server writes there
+restore_partner_data() {
+    local SAVED_FOLDER="${BASE_DIR}/CommunityServer/data/partnerdata" STATIC_FOLDER="${COMMUNITY_CONTAINER_NAME}:/var/www/${PRODUCT}/WebStudio/App_Data/static" OWNER
+    [ -d "${SAVED_FOLDER}" ] || return 0
+    OWNER=$(docker cp "${STATIC_FOLDER}/partnerdata" - | tar -t -v --numeric-owner | awk 'NR == 1 {print $2}')
+    if [ -n "${OWNER}" ] && chown -R "${OWNER/\//:}" "${SAVED_FOLDER}" && docker cp "${SAVED_FOLDER}" "${STATIC_FOLDER}/"; then
+        rm -rf "${SAVED_FOLDER}"
+    else
+        warn "the default branding of ONLYOFFICE Community Server is not restored. It stays in ${SAVED_FOLDER}, the update that replaces the container next puts it back"
+    fi
 }
 
 stop_community_server_services() {
@@ -70,6 +88,7 @@ remove_community_server() {
     # --communityport gives another port only to a stopped container, docker port does not answer for one
     [ -z "${COMMUNITY_PORT}" ] || [ -n "$(docker port "${COMMUNITY_CONTAINER_NAME}" 80)" ] || INSTALLED_PORT=""
     COMMUNITY_PORT="${INSTALLED_PORT:-${COMMUNITY_PORT}}"
+    save_partner_data
     stop_community_server_services
     remove_container "${COMMUNITY_CONTAINER_NAME}"
 }
@@ -151,12 +170,11 @@ add_document_server_settings() {
     add_jwt_settings DOCUMENT_SERVER_
 }
 
-# Puts the partner data back into the new container and lets Community Server and Docs write to the shared folder
+# Lets Community Server and Docs write to the shared folder
 set_up_community_server_data() {
     local COMMUNITY_SERVER_ID DOCUMENT_SERVER_ID DOCUMENT_SERVER_UID
     COMMUNITY_SERVER_ID=$(get_container_id "${COMMUNITY_CONTAINER_NAME}")
     DOCUMENT_SERVER_ID=$(get_container_id "${DOCUMENT_CONTAINER_NAME}")
-    docker exec -d "${COMMUNITY_CONTAINER_NAME}" bash -c "[ -d /var/www/${PRODUCT}/Data/partnerdata ] && cp /var/www/${PRODUCT}/Data/partnerdata/* /var/www/${PRODUCT}/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/${PRODUCT}/Data/partnerdata"
     [ -n "${DOCUMENT_SERVER_ID}" ] || return 0
     DOCUMENT_SERVER_UID=$(docker exec "${DOCUMENT_SERVER_ID}" id -u ds)
     docker exec "${COMMUNITY_SERVER_ID}" chown -R "${DOCUMENT_SERVER_UID}:${PRODUCT}" "/var/www/${PRODUCT}/DocumentServerData"

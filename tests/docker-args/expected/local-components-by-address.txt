@@ -118,10 +118,6 @@ docker run \
     -v /app/onlyoffice/CommunityServer/logs:/var/log/onlyoffice \
     -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/DocumentServerData \
     onlyoffice/communityserver:12.8.0.1971
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c [ -d /var/www/onlyoffice/Data/partnerdata ] && cp /var/www/onlyoffice/Data/partnerdata/* /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/onlyoffice/Data/partnerdata
 docker exec id-onlyoffice-document-server id \
     -u ds
 docker exec id-onlyoffice-community-server chown \
@@ -207,10 +203,7 @@ docker run \
     -v /app/onlyoffice/ControlPanel/data:/var/www/onlyoffice/Data \
     -v /app/onlyoffice/ControlPanel/logs:/var/log/onlyoffice \
     onlyoffice/controlpanel:3.6.2.554
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c cp -rf /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /var/www/onlyoffice/Data/
+docker cp onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /app/onlyoffice/CommunityServer/data/
 docker exec onlyoffice-community-server service god stop
 docker exec onlyoffice-community-server service mysql stop
 docker stop onlyoffice-community-server
@@ -258,10 +251,7 @@ docker run \
     -v /app/onlyoffice/CommunityServer/logs:/var/log/onlyoffice \
     -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/DocumentServerData \
     onlyoffice/communityserver:12.9.2.2000
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c [ -d /var/www/onlyoffice/Data/partnerdata ] && cp /var/www/onlyoffice/Data/partnerdata/* /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/onlyoffice/Data/partnerdata
+docker cp /app/onlyoffice/CommunityServer/data/partnerdata onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/
 docker exec id-onlyoffice-document-server id \
     -u ds
 docker exec id-onlyoffice-community-server chown \
@@ -298,10 +288,7 @@ docker run \
     onlyoffice/documentserver-ee:10.0.5
 docker start id-onlyoffice-mail-server
 docker start id-onlyoffice-control-panel
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c cp -rf /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /var/www/onlyoffice/Data/
+docker cp onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /app/onlyoffice/CommunityServer/data/
 docker exec onlyoffice-community-server service god stop
 docker exec onlyoffice-community-server service mysql stop
 docker stop onlyoffice-community-server
@@ -349,10 +336,7 @@ docker run \
     -v /app/onlyoffice/CommunityServer/logs:/var/log/onlyoffice \
     -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/DocumentServerData \
     onlyoffice/communityserver:12.9.2.2000
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c [ -d /var/www/onlyoffice/Data/partnerdata ] && cp /var/www/onlyoffice/Data/partnerdata/* /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/onlyoffice/Data/partnerdata
+docker cp /app/onlyoffice/CommunityServer/data/partnerdata onlyoffice-community-server:/var/www/onlyoffice/WebStudio/App_Data/static/
 docker exec id-onlyoffice-document-server id \
     -u ds
 docker exec id-onlyoffice-community-server chown \
@@ -367,10 +351,6 @@ $ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 
 docker restart id-onlyoffice-mysql-server
 docker start id-onlyoffice-mail-server
 docker start id-onlyoffice-control-panel
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c cp -rf /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /var/www/onlyoffice/Data/
 docker start id-onlyoffice-community-server
 Warning: The given JWT settings are not applied: the portal works with those of ONLYOFFICE Docs on this host, only an update of both can change them
 Warning: If ONLYOFFICE Docs at 192.0.2.10 run on another host, update Community Server with --documentserverip 192.0.2.10 --installdocs false

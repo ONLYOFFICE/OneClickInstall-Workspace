@@ -104,10 +104,6 @@ docker run \
     -v /app/onlyoffice/CommunityServer/logs:/var/log/onlyoffice \
     -v /app/onlyoffice/DocumentServer/data:/var/www/onlyoffice/DocumentServerData \
     onlyoffice/communityserver:12.8.0.1971
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c [ -d /var/www/onlyoffice/Data/partnerdata ] && cp /var/www/onlyoffice/Data/partnerdata/* /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata/ && rm -rf /var/www/onlyoffice/Data/partnerdata
 docker exec id-onlyoffice-document-server id \
     -u ds
 docker exec id-onlyoffice-community-server chown \
@@ -127,10 +123,6 @@ docker restart id-onlyoffice-mysql-server
 docker start id-onlyoffice-elasticsearch
 docker start id-onlyoffice-document-server
 docker start id-onlyoffice-control-panel
-docker exec \
-    -d onlyoffice-community-server \
-    bash \
-    -c cp -rf /var/www/onlyoffice/WebStudio/App_Data/static/partnerdata /var/www/onlyoffice/Data/
 docker start id-onlyoffice-community-server
 exit code: 0
 
