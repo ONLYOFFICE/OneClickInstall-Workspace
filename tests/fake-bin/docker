@@ -1,10 +1,12 @@
 #!/bin/bash
 # Fake Docker CLI for the tests of the installers: there is no daemon, it remembers the containers it was asked to run and answers questions about them.
 # State lives in $FAKE_DOCKER_STATE: docker.log (every call, one per line), changes.log (the calls that change something, one option per line, and the unexpected ones),
-# "running" (the daemon is up), containers/<name>/{image,env,binds,ports,hostname,stopped,auto-remove,copy-fails}, images (repo:tag lines) and "network".
+# "running" (the daemon is up), containers/<name>/{image,env,binds,ports,hostname,stopped,auto-remove,copy-fails,dump-fails}, images (repo:tag lines) and "network".
 # FAKE_DOCKER_FAIL_RUN=<name> lets the start of this container fail, FAKE_DOCKER_FAIL_PULL=<image> the pull of this image, FAKE_DOCKER_ZSTD_IMAGE=<image> its pull by Docker before 23; FAKE_DOCKER_ENGINE is the version of the daemon until the file "engine" has a newer one, FAKE_DOCKER_SERVER its name and FAKE_DOCKER_DRIVER its storage driver. Keep this file compatible with bash 3.2, macOS runs it too.
 
 STATE="${FAKE_DOCKER_STATE:?FAKE_DOCKER_STATE is not set}"
+# The calls of a pipe run at the same time, this one is written to the logs after the one that feeds it
+[ "$1 ${2:-}" != "exec -i" ] || cat > /dev/null
 echo "docker $*" >> "$STATE/docker.log"
 
 # Sets CONTAINER to the state of a container; its ID is made from its name, so both lead there
@@ -108,7 +110,7 @@ inspect_container () {
 }
 
 exec_in_container () {
-    local DETACHED="false"
+    local DETACHED="false" DATABASE_CONTAINER
     while [[ "$1" == -* ]]; do
         [[ ! "$1" =~ ^(--detach|-[a-z]*d[a-z]*)(=true)?$ ]] || DETACHED="true"
         shift
@@ -122,9 +124,12 @@ exec_in_container () {
         "id -u ds") echo "109" ;;
         *"show databases;"*)
             printf 'mysql\nonlyoffice\n'
-            # Mail Server creates its database there when it knows the address of MySQL
-            ! grep -qs '^MYSQL_SERVER=' "$STATE/containers/onlyoffice-mail-server/env" || echo "onlyoffice_mailserver"
+            # Mail Server creates its database in MySQL when it knows the address, otherwise in its own container
+            DATABASE_CONTAINER="onlyoffice-mail-server"
+            ! grep -qs '^MYSQL_SERVER=' "$STATE/containers/onlyoffice-mail-server/env" || DATABASE_CONTAINER="onlyoffice-mysql-server"
+            [ "${CONTAINER##*/}" != "$DATABASE_CONTAINER" ] || echo "onlyoffice_mailserver"
             ;;
+        *mysqldump*) [ ! -f "$CONTAINER/dump-fails" ] || { echo "mysqldump: Got error: 2013" >&2; exit 1; } ;;
     esac
 }
 
@@ -219,9 +224,17 @@ case "$1" in
         ;;
     cp)
         # docker cp <container>:<folder> <folder of the host> or the other way round, works for a stopped container too; "-" instead of the folder of the host prints an archive and changes nothing
-        # An option or an archive on stdin
-        [[ "$2" != -* ]] || unexpected_call "$@"
-        if [[ "$2" == *:* ]]; then find_container "${2%%:*}"; else find_container "${3%%:*}"; fi
+        # An option, an archive on stdin, or not exactly one container
+        [[ $# -eq 3 && "$2" != -* ]] || unexpected_call "$@"
+        case "$2|$3" in
+            *:*"|"*:*) unexpected_call "$@" ;;
+            *:*"|"*) find_container "${2%%:*}" ;;
+            *"|"*:*)
+                find_container "${3%%:*}"
+                [ -e "$2" ] || { echo "lstat $2: no such file or directory" >&2; exit 1; }
+                ;;
+            *) unexpected_call "$@" ;;
+        esac
         [ ! -f "$CONTAINER/copy-fails" ] || { echo "failed to copy $2" >&2; exit 1; }
         if [ "$3" = "-" ]; then
             tar -cf - -C "$CONTAINER" image

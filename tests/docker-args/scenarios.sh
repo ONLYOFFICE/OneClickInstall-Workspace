@@ -13,6 +13,11 @@ stop_containers() {
     for CONTAINER in "$STATE"/containers/*; do FAKE_DOCKER_STATE="$STATE" "$FAKE_BIN/docker" stop "${CONTAINER##*/}" > /dev/null; done
 }
 
+# Makes the installed Mail Server one that has the database in its own container
+forget_mail_database_server() {
+    [ "$SKIP_SCENARIO" = "true" ] || sed -i '/^MYSQL_/d' "$STATE/containers/onlyoffice-mail-server/env"
+}
+
 # Adds the users of the created database to the result of the scenario
 record_mysql_users() {
     [ "$SKIP_SCENARIO" = "true" ] || { sed 's/^/setup.sql: /' "$STATE/app/mysql/initdb/setup.sql"; echo; } >> "$ACTUAL"
@@ -50,11 +55,27 @@ run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -cv 12.8.0.1971 -ims fal
 stop_containers
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -icp false -cp 8080
 
-# Mail Server of old versions has the database in its own container, so an update replaces it even with the same version
+# Mail Server of old versions has the database in its own container, so an update replaces it even with the same version and copies the database to MySQL
 scenario old-mail-server
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -md example.com
-[ "$SKIP_SCENARIO" = "true" ] || sed -i '/^MYSQL_SERVER=/d' "$STATE/containers/onlyoffice-mail-server/env"
+forget_mail_database_server
 run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true
+
+# The container with the only copy of the mail database stays when the database cannot be copied, and Community Server goes on using it; it starts for the copy when it was stopped. The next update makes the copy again
+scenario failed-mail-database-copy
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -ids false -icp false -ies false -md example.com
+forget_mail_database_server
+[ "$SKIP_SCENARIO" = "true" ] || touch "$STATE/containers/onlyoffice-mail-server/dump-fails"
+stop_containers
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ids false -icp false -ies false
+[ "$SKIP_SCENARIO" = "true" ] || rm "$STATE/containers/onlyoffice-mail-server/dump-fails"
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ids false -icp false -ies false
+
+# Control Panel of a portal with an external database installs Mail Server with its own one, the update cannot copy it there and leaves this container
+scenario own-mail-database
+run_installer "${HOST_OPTIONS[@]}" "${OLD_VERSIONS[@]}" -ids false -icp false -ies false -md example.com -mysqlh db.example.com
+forget_mail_database_server
+run_installer "${HOST_OPTIONS[@]}" "${NEW_VERSIONS[@]}" -u true -ids false -icp false -ies false
 
 # Community Server is created again to know the added component
 scenario added-component

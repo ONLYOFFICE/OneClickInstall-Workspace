@@ -43,11 +43,11 @@ install_community_server() {
     set_up_community_server_data
 }
 
-# A new container has to know an added component and other settings of external Docs or Mail Server; an update also brings another image or moves the database out of the container
+# A new container has to know an added component and other settings of external Docs or Mail Server; an update also brings another image or moves the database out of the container of the portal or of Mail Server
 community_server_is_outdated() {
     [ "${RESTART_COMMUNITY_SERVER}" != "true" ] || return 0
     [ "${UPDATE}" = "true" ] || return 1
-    [ "${MOVE_COMMUNITY_SERVER_DATABASE}" = "true" ] || needs_replacement "${COMMUNITY_CONTAINER_NAME}" "${COMMUNITY_IMAGE_NAME}" "${COMMUNITY_VERSION}"
+    [ "${MOVE_COMMUNITY_SERVER_DATABASE}" = "true" ] || [ "${MOVE_MAIL_SERVER_DATABASE}" = "true" ] || needs_replacement "${COMMUNITY_CONTAINER_NAME}" "${COMMUNITY_IMAGE_NAME}" "${COMMUNITY_VERSION}"
 }
 
 # The default branding is kept in the data folder while the container is replaced; docker cp works with a container that does not run, docker exec does not
@@ -138,6 +138,9 @@ add_mail_settings() {
     MYSQL_SERVER=$(get_mysql_host)
     if [ -z "$(get_container_id "${MAIL_CONTAINER_NAME}")" ]; then
         [ -z "${MAIL_SERVER_API_HOST}" ] || add_external_mail_settings
+    elif [ -n "${MYSQL_SERVER}" ] && mail_server_has_database; then
+        # MySQL 8 of the image cannot log in to this old database: with its address the image overwrites the mail settings of the portal with empty ones, without it they stay
+        ARGS+=(-e "MAIL_SERVER_API_HOST=${MAIL_CONTAINER_NAME}")
     elif [ -n "${MYSQL_SERVER}" ]; then
         ARGS+=(-e "MAIL_SERVER_API_HOST=${MAIL_CONTAINER_NAME}"
                -e "MAIL_SERVER_DB_HOST=${MYSQL_SERVER}"
