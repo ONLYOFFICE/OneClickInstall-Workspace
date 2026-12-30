@@ -41,7 +41,8 @@ jobs:
 
       - name: Free Disk Space
         run: |
-          sudo docker image prune --all --force
+          # Runners usually start with 85 GB or more free, so clean up only a smaller disk
+          [ "$(df --output=avail -B1G / | tail -n 1)" -ge 50 ] || sudo rm -rf /usr/local/lib/android || true
 
       - name: Decode and Docker login
         env:
