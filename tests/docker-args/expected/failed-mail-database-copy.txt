@@ -204,6 +204,7 @@ docker run \
     -v /app/onlyoffice/MailServer/logs:/var/log \
     -h example.com \
     onlyoffice/mailserver:1.6.76
+Warning: onlyoffice-community-server still has the old address of the mail database, run the update again with ONLYOFFICE Community Server
 exit code: 0
 
 $ install.sh -skiphc true -skipdc true -ms false -noni true -cv 12.9.2.2000 -dv 10.0.5 -cpv 3.6.2.554 -mv 1.6.76 -u true -ids false -icp false -ies false

@@ -181,7 +181,7 @@ run_mysql_server() {
     [ -n "$(get_container_id "${MYSQL_CONTAINER_NAME}")" ] || die "ONLYOFFICE MYSQL SERVER not installed."
 }
 
-# The copied database has other users and passwords
+# The copied database has other users and passwords. No time limit, unlike in wait_for_database: a stop here would leave the database of the portal half moved
 change_mysql_credentials() {
     until docker exec "${MYSQL_CONTAINER_NAME}" mysqladmin ping --silent; do
         echo "wait for ${MYSQL_CONTAINER_NAME}"

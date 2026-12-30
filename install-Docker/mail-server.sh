@@ -91,6 +91,9 @@ install_mail_server() {
     if [ -n "${MAIL_DOMAIN_NAME}" ]; then
         run_mail_server
         rm -f "${MAIL_DATABASE_COPY_FILE}"
+        if [ "${MOVE_MAIL_SERVER_DATABASE}" = "true" ] && [ "${INSTALL_COMMUNITY_SERVER}" != "true" ] && [ -n "$(get_container_id "${COMMUNITY_CONTAINER_NAME}")" ]; then
+            warn "${COMMUNITY_CONTAINER_NAME} still has the old address of the mail database, run the update again with ONLYOFFICE Community Server"
+        fi
     else
         echo "mail domain is not specified."
     fi
